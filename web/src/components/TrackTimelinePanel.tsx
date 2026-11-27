@@ -10,7 +10,7 @@ import { NewTrack } from "./NewTrack";
 import { PanelSwitch } from "./PanelSwitch";
 import { AllPatchesStrip, PatchPanel } from "./PatchPanel";
 import { TrackEdits } from "./TrackEdits";
-import { TrackEye, TrackSwatch } from "./TrackVisibility";
+import { TrackEye, TrackName, TrackSwatch } from "./TrackVisibility";
 import { OVERLAY_LABELS } from "./Viewer";
 
 /**
@@ -280,7 +280,9 @@ function TrackRow({
             give it a colour of its own (todos 6 and 7, ninth round). */}
         <TrackEye pointId={point.id} />
         <TrackSwatch pointId={point.id} className="track-row__swatch" />
-        <span className="track-row__id">{point.id}</span>
+        <span className="track-row__id">
+          {point.name ? `${point.name} (${point.id})` : point.id}
+        </span>
         <span className={`track-pill track-pill--${status.tone}`} title={status.help}>
           {status.label}
         </span>
@@ -453,6 +455,7 @@ function TrackRow({
           four blocks of permanent card. */}
       {setupOpen && (
         <div className="track-setup" onClick={(e) => e.stopPropagation()}>
+          <TrackName id={point.id} name={point.name} projectId={project.id} refresh={refresh} />
           <div className="track-setup__row">
             <span className="lbl">Tracker</span>
             {/* No algorithm produced a composite, so there is none to choose.

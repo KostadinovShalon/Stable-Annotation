@@ -295,7 +295,7 @@ def derive_point(
 def update_point(
     project_id: str, point_id: str, body: PointUpdate, workspace: Workspace = Depends(_workspace)
 ) -> dict[str, Any]:
-    """Update a point's tracker choice, solve-eligibility flag or colour.
+    """Update a point's tracker choice, solve-eligibility flag, colour or name.
 
     ``color`` is ``#rrggbb``; the empty string clears it back to the UI's
     palette, since ``null`` on this body already means "leave it alone".
@@ -341,6 +341,8 @@ def update_point(
             spec.enabled_for_solve = body.enabled_for_solve
         if body.color is not None:
             spec.color = color
+        if body.name is not None:
+            spec.name = body.name.strip() or None
 
     try:
         project = workspace.update_project(project_id, _mutate)

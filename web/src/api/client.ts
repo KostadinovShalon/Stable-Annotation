@@ -205,7 +205,7 @@ export const createPoint = (
 export const updatePoint = (
   projectId: string,
   pointId: string,
-  patch: { tracker?: string; enabled_for_solve?: boolean; color?: string },
+  patch: { tracker?: string; enabled_for_solve?: boolean; color?: string; name?: string },
 ): Promise<PointSummary> => patchJson(`/api/projects/${projectId}/points/${pointId}`, patch);
 
 /** Which frames a derived path covers when its sources do not agree. */

@@ -53,6 +53,9 @@ for the ones built to follow objects — while the viewer previews the pattern
 and search boxes under the cursor. Then mark the video the way the tracker
 wants: a click for a point, a dragged rectangle for a box. The card remembers
 your last tracker and its settings for the next track.
+Open a track's settings (or expand its card in the classic panel) to give it a
+display name. Names need not be unique; the track's ID remains visible and
+continues to identify it.
 
 Everything a track does hangs off its **anchors**. An anchor says "on this
 frame, this feature is *here*"; you can place one on any frame, track forwards

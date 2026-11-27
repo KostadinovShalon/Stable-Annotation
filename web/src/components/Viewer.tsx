@@ -786,7 +786,10 @@ export function Viewer() {
           // to "how big is it now", not something the operator set.
           const bw = track.w?.[viewFrame];
           const bh = track.h?.[viewFrame];
-          if (track.box && cx != null && cy != null && bw != null && bh != null) {
+          const anchorBoxVisible =
+            showAnchors && point.queries.some((q) => q.frame === viewFrame && q.w && q.h);
+          const drawingAnchor = isSelected && tool === "add-anchor" && boxDraw !== null;
+          if (track.box && !anchorBoxVisible && !drawingAnchor && cx != null && cy != null && bw != null && bh != null) {
             ctx.save();
             ctx.strokeStyle = color;
             ctx.lineWidth = isSelected ? 1.5 : 1;
@@ -840,7 +843,10 @@ export function Viewer() {
           // something visibly there to grab.
           const qw = moving?.w ?? q.w;
           const qh = moving?.h ?? q.h;
-          if (point.box && qw && qh && q.frame === viewFrame) {
+          if (
+            point.box && qw && qh && q.frame === viewFrame &&
+            !(isSelected && tool === "add-anchor" && boxDraw)
+          ) {
             const left = toCanvasX((moving ? moving.toX : q.x) - qw / 2);
             const top = toCanvasY((moving ? moving.toY : q.y) - qh / 2);
             const width = qw * t.scale;

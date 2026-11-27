@@ -219,6 +219,7 @@ class PointSpec:
         raw: Path to the point's ``.npz`` raw track, relative to the project
             file; ``None`` until the point has been tracked.
         corrections: The non-destructive edit layer, applied in order.
+        name: An optional display name; the unique id remains unchanged.
         color: The colour the UI draws this point in, as ``#rrggbb``, or
             ``None`` to let it pick one from its palette. The palette has eight
             entries and a project may have more points than that, so two tracks
@@ -248,6 +249,7 @@ class PointSpec:
     corrections: list[Correction] = field(default_factory=list)
     color: str | None = None
     derived_from: list[str] = field(default_factory=list)
+    name: str | None = None
 
     def __post_init__(self) -> None:
         """Normalise and validate :attr:`color` (dataclass hook).
@@ -287,6 +289,7 @@ class PointSpec:
             "corrections": [c.to_dict() for c in self.corrections],
             "color": self.color,
             "derived_from": list(self.derived_from),
+            "name": self.name,
         }
 
     @classmethod
@@ -311,6 +314,7 @@ class PointSpec:
             # Likewise: absent means "an ordinary tracked point", which is what
             # every point written before composites existed was.
             derived_from=[str(source) for source in data.get("derived_from") or []],
+            name=data.get("name") or None,
         )
 
     def sorted_queries(self) -> list[Query]:

@@ -91,6 +91,29 @@ def test_a_colour_the_ui_cannot_draw_is_refused(client: TestClient, project) -> 
     assert missing.status_code == 404
 
 
+def test_track_names_are_persistent_and_need_not_be_unique(client: TestClient, project) -> None:
+    detail, source = project
+    project_id = detail["id"]
+    x, y = source.true_position(0)
+    for _ in range(2):
+        created = client.post(
+            f"/api/projects/{project_id}/points", json={"frame": 0, "x": x, "y": y}
+        )
+        assert created.json()["name"] is None
+    for point_id in ("p1", "p2"):
+        response = client.patch(
+            f"/api/projects/{project_id}/points/{point_id}", json={"name": "  person  "}
+        )
+        assert response.status_code == 200
+        assert response.json()["name"] == "person"
+    points = client.get(f"/api/projects/{project_id}").json()["points"]
+    assert [(p["id"], p["name"]) for p in points] == [("p1", "person"), ("p2", "person")]
+    assert client.patch(
+        f"/api/projects/{project_id}/points/p1", json={"name": ""}
+    ).json()["name"] is None
+    assert client.get(f"/api/projects/{project_id}/points").json()[1]["name"] == "person"
+
+
 def test_point_ids_increment(client: TestClient, project) -> None:
     detail, source = project
     project_id = detail["id"]

@@ -9,7 +9,7 @@ import { NewTrack } from "./NewTrack";
 import { PanelSwitch } from "./PanelSwitch";
 import { AllPatchesStrip, PatchPanel } from "./PatchPanel";
 import { TrackEdits } from "./TrackEdits";
-import { TrackEye, TrackSwatch } from "./TrackVisibility";
+import { TrackEye, TrackName, TrackSwatch } from "./TrackVisibility";
 import { OVERLAY_LABELS } from "./Viewer";
 
 /** Colour of an anchor no tracking run could reach — the "go and look" mark. */
@@ -237,7 +237,9 @@ export function TracksPanel({
                     is, open or shut (todos 6 and 7, ninth round). */}
                 <TrackEye pointId={point.id} />
                 <TrackSwatch pointId={point.id} className="points-list__swatch" />
-                <span className="points-list__id">{point.id}</span>
+                <span className="points-list__id">
+                  {point.name ? `${point.name} (${point.id})` : point.id}
+                </span>
                 {!isOpen && point.has_track && (
                   <span className="points-list__confidence">
                     {point.tracked_frames}f · {(point.mean_confidence * 100).toFixed(0)}%
@@ -314,6 +316,10 @@ export function TracksPanel({
                   ×
                 </button>
               </div>
+
+              {isOpen && (
+                <TrackName id={point.id} name={point.name} projectId={project.id} refresh={refresh} />
+              )}
 
               {/* The anchors, and everything an anchor can do: go there, track
                   forwards or backwards from it, or be deleted — which takes the

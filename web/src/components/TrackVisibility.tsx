@@ -9,11 +9,54 @@
  */
 
 import { useEffect, useState } from "react";
+import * as api from "../api/client";
 import { pointColor } from "../colors";
 import { useProjectContext } from "../state/ProjectContext";
 
 /** How long the picker has to be still before the colour is stored. */
 const COMMIT_MS = 400;
+
+export function TrackName({ id, name, projectId, refresh }: {
+  id: string;
+  name: string | null;
+  projectId: string;
+  refresh: () => Promise<unknown>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function commit() {
+    if (draft === null) return;
+    const value = draft.trim();
+    setDraft(null);
+    if (value === (name ?? "")) return;
+    try {
+      await api.updatePoint(projectId, id, { name: value });
+      await refresh();
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  return (
+    <div className="field-row" onClick={(e) => e.stopPropagation()}>
+      <label htmlFor={`track-name-${id}`}>Name</label>
+      <input
+        id={`track-name-${id}`}
+        value={draft ?? name ?? ""}
+        placeholder={id}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") setDraft(null);
+        }}
+      />
+      {error && <span className="error-text">{error}</span>}
+    </div>
+  );
+}
 
 /**
  * Hide or show everything one track draws on the frame, in one click.

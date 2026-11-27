@@ -57,6 +57,7 @@ export interface PointWindow {
 
 export interface PointSummary {
   id: string;
+  name: string | null;
   /** This point's own anchors. See `Query` for why the field is not `anchors`. */
   queries: Query[];
   tracker: string;

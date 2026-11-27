@@ -120,12 +120,13 @@ class PointUpdate(BaseModel):
     """Body for ``PATCH /api/projects/{id}/points/{point_id}``.
 
     Every field is optional and ``None`` means "leave this alone", so clearing
-    the colour back to the palette is the empty string rather than ``null``.
+    the colour back to the palette or clearing the name uses an empty string.
     """
 
     tracker: str | None = None
     enabled_for_solve: bool | None = None
     color: str | None = None
+    name: str | None = None
 
 
 class DeriveTrackRequest(BaseModel):
