@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .. import __version__
 from ..core.errors import StableError
-from .routes import edits, export, meta, models, points, projects, solve, ws
+from .routes import collections, edits, export, meta, models, points, projects, solve, ws
 from .storage import ProjectNotFoundError, get_workspace
 
 __all__ = ["create_app", "web_dist_dir", "DEV_SERVER_ORIGINS"]
@@ -115,6 +115,7 @@ def create_app() -> FastAPI:
 
     app.include_router(meta.router, prefix="/api")
     app.include_router(projects.router, prefix="/api")
+    app.include_router(collections.router, prefix="/api")
     app.include_router(points.router, prefix="/api")
     app.include_router(edits.router, prefix="/api")
     app.include_router(solve.router, prefix="/api")

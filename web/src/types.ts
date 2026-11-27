@@ -58,6 +58,8 @@ export interface PointWindow {
 export interface PointSummary {
   id: string;
   name: string | null;
+  category: string | null;
+  track_range: [number, number] | null;
   /** This point's own anchors. See `Query` for why the field is not `anchors`. */
   queries: Query[];
   tracker: string;
@@ -102,7 +104,7 @@ export interface PointSummary {
 }
 
 /**
- * The In/Out markers: the frames tracking and export are limited to (todo 1).
+ * Clip-wide In/Out markers for playback and video export.
  *
  * `out` is exclusive, like every other range in this codebase. `whole_clip`
  * distinguishes "no limit set" from "the limits happen to be the ends of the
@@ -153,6 +155,15 @@ export interface ProjectMeta {
   name: string;
   created_at: number;
   original_filename: string;
+}
+
+export interface VideoCollection {
+  id: string;
+  name: string;
+  description: string;
+  created_at: number;
+  video_ids: string[];
+  videos: ProjectMeta[];
 }
 
 /**

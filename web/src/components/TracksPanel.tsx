@@ -320,6 +320,9 @@ export function TracksPanel({
               {isOpen && (
                 <TrackName id={point.id} name={point.name} projectId={project.id} refresh={refresh} />
               )}
+              {isOpen && point.box && (
+                <TrackName id={point.id} name={point.category} projectId={project.id} refresh={refresh} field="category" />
+              )}
 
               {/* The anchors, and everything an anchor can do: go there, track
                   forwards or backwards from it, or be deleted — which takes the

@@ -56,6 +56,20 @@ your last tracker and its settings for the next track.
 Open a track's settings (or expand its card in the classic panel) to give it a
 display name. Names need not be unique; the track's ID remains visible and
 continues to identify it.
+Box tracks also have a class field; COCO exports group matching classes and use
+`uncategorized` when no class is set. COCO exports contain visible boxes and
+frame names such as `frame_000000`; no image files are included.
+
+Open a track's Edits to set its own In/Out range or hide multiple frame ranges.
+Hidden ranges are non-destructive edits and can be removed or disabled. The
+timeline's clip-wide In/Out markers remain separate and control playback and
+video export, not tracking. Existing clip-wide markers no longer limit tracking
+when a track is run again.
+
+The landing page also supports multi-video projects: create one, upload multiple
+videos, and open each video independently. Project track exports download as a
+ZIP with one file per video and a filename manifest. Deleting a multi-video
+project deletes all its videos and their data after confirmation.
 
 Everything a track does hangs off its **anchors**. An anchor says "on this
 frame, this feature is *here*"; you can place one on any frame, track forwards
@@ -391,7 +405,7 @@ trackers' model code) — the frontend is already built into the package
 | `stable.render.warp` | The per-frame affine and the three border policies |
 | `stable.render.stabilize` | Planning a render, streaming it to a file or PNG sequence |
 | `stable.server.tracker_options` | Per-point pattern/search sizes: which arguments a plugin lets the operator set, in what units |
-| `stable.server.clip_range` | The In/Out markers, bounding both tracking and export |
+| `stable.server.clip_range` | Clip-wide playback and video export In/Out markers |
 | `stable.core.derive` | A track built from other tracks: their per-frame midpoint, on the clip's own clock |
 | `stable.server.render_queue` | Renders that wait to be asked for: the stored queue, its order and its estimates |
 | `stable.trackers.frames` | The bounded per-run cache of colour-converted frames |

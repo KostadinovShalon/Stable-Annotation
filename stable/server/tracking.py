@@ -85,7 +85,6 @@ from ..trackers.merge import (
     plan_anchor_runs,
 )
 from ..trackers.registry import create_tracker, describe_trackers, registry
-from .clip_range import effective_range
 from .storage import Workspace
 from .tracker_options import point_options
 
@@ -508,9 +507,7 @@ def run_point_tracking(
     project = workspace.load_project(project_id)
     point = project.point(point_id)
     video = workspace.get_video_source(project_id)
-    # The In/Out markers, or the whole clip when none are set (todo 1). This is
-    # what makes "track the bit I care about" cost what that bit costs.
-    frame_range = effective_range(workspace.project_dir(project_id), video.frame_count)
+    frame_range = point.track_range or (0, video.frame_count)
     # A promoted correction can outlive the clip it was made against (a project
     # re-pointed at a shorter file), and merging rejects an out-of-range anchor.
     # Anchors outside the working range are skipped for the same reason: a run
@@ -942,7 +939,7 @@ def load_display_track(project: Project, point: PointSpec) -> PointTrack | None:
     if raw is None:
         return None
     try:
-        return apply_corrections(
+        track = apply_corrections(
             raw,
             point.corrections,
             resolve_retrack=retrack_resolver(project),
@@ -953,7 +950,22 @@ def load_display_track(project: Project, point: PointSpec) -> PointTrack | None:
         )
     except StableError:
         # A correction this build cannot apply must not hide the track itself.
-        return raw
+        track = raw
+    if point.track_range is None:
+        return track
+    start, end = point.track_range
+    outside = np.ones(track.n_frames, dtype=bool)
+    outside[start:end] = False
+    positions = track.points.copy()
+    confidence = track.confidence.copy()
+    visible = track.visible.copy()
+    positions[outside] = np.nan
+    confidence[outside] = 0
+    visible[outside] = False
+    sizes = None if track.sizes is None else track.sizes.copy()
+    if sizes is not None:
+        sizes[outside] = np.nan
+    return track.replace(points=positions, confidence=confidence, visible=visible, sizes=sizes)
 
 
 def load_anchor_violations(project: Project, point: PointSpec) -> list[dict[str, Any]]:

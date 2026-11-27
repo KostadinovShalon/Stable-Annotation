@@ -233,7 +233,7 @@ def cancel_job(project_id: str, job_id: str, jobs: JobManager = Depends(_jobs)) 
 
 @router.get("/{project_id}/range")
 def get_clip_range(project_id: str, workspace: Workspace = Depends(_workspace)) -> dict[str, Any]:
-    """Return the frames tracking and export are limited to.
+    """Return the clip-wide playback and video export range.
 
     Returns:
         ``in``/``out`` (out exclusive) and ``frames``, plus ``whole_clip``

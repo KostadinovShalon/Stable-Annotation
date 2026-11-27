@@ -14,6 +14,7 @@ import type {
   PointSummary,
   ProjectDetail,
   ProjectMeta,
+  VideoCollection,
   RenderQueueState,
   RenderSettings,
   SmoothedTracksResponse,
@@ -128,6 +129,29 @@ export const downloadHfModel = (key: string, token?: string): Promise<{ job_id: 
 
 export const listProjects = (): Promise<ProjectMeta[]> => request("/api/projects");
 
+export const listCollections = (): Promise<VideoCollection[]> => request("/api/collections");
+
+export const createCollection = (name: string, description: string): Promise<VideoCollection> =>
+  postJson("/api/collections", { name, description });
+
+export const updateCollection = (
+  id: string, name: string, description: string,
+): Promise<VideoCollection> => patchJson(`/api/collections/${id}`, { name, description });
+
+export const deleteCollection = (id: string): Promise<{ status: string }> =>
+  request(`/api/collections/${id}`, { method: "DELETE" });
+
+export function uploadCollectionVideos(
+  id: string, files: File[],
+): Promise<{ uploaded: ProjectMeta[]; errors: { file: string; error: string }[] }> {
+  const form = new FormData();
+  for (const file of files) form.append("files", file);
+  return request(`/api/collections/${id}/videos`, { method: "POST", body: form });
+}
+
+export const collectionExportUrl = (id: string, format: "csv" | "json" | "coco"): string =>
+  `/api/collections/${id}/export?format=${format}`;
+
 export function createProject(file: File, name: string): Promise<ProjectDetail> {
   const form = new FormData();
   form.append("file", file);
@@ -205,8 +229,14 @@ export const createPoint = (
 export const updatePoint = (
   projectId: string,
   pointId: string,
-  patch: { tracker?: string; enabled_for_solve?: boolean; color?: string; name?: string },
+  patch: { tracker?: string; enabled_for_solve?: boolean; color?: string; name?: string; category?: string },
 ): Promise<PointSummary> => patchJson(`/api/projects/${projectId}/points/${pointId}`, patch);
+
+export const updateTrackRange = (
+  projectId: string,
+  pointId: string,
+  range: { start: number | null; end: number | null },
+): Promise<PointSummary> => putJson(`/api/projects/${projectId}/points/${pointId}/range`, range);
 
 /** Which frames a derived path covers when its sources do not agree. */
 export type DeriveSpan = "overlap" | "union";
@@ -466,7 +496,7 @@ export const updateRenderSettings = (
 // -- export -------------------------------------------------------------------
 
 /** `ae` is After Effects keyframe data (stable/core/trackdata.py), not a data dump. */
-export function tracksExportUrl(projectId: string, format: "csv" | "json" | "ae"): string {
+export function tracksExportUrl(projectId: string, format: "csv" | "json" | "ae" | "coco"): string {
   return `/api/projects/${projectId}/export/tracks?format=${format}`;
 }
 
@@ -550,7 +580,7 @@ export function downloadUrl(projectId: string, filename: string): string {
 
 // -- the working range: In/Out markers (todo 1) --------------------------------
 
-/** What tracking and export are limited to (`stable/server/clip_range.py`). */
+/** The clip-wide playback and video export range (`stable/server/clip_range.py`). */
 export const getClipRange = (projectId: string): Promise<ClipRangeInfo> =>
   request(`/api/projects/${projectId}/range`);
 

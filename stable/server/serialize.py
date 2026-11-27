@@ -130,6 +130,8 @@ def point_summary(
     return {
         "id": point.id,
         "name": point.name,
+        "category": point.category,
+        "track_range": point.track_range,
         "queries": [q.to_dict() for q in point.sorted_queries()],
         # Whether the anchors are boxes: a box track needs a box-capable tracker
         # and carries a per-frame size, so the panel draws it differently.

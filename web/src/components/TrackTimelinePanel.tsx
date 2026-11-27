@@ -456,6 +456,9 @@ function TrackRow({
       {setupOpen && (
         <div className="track-setup" onClick={(e) => e.stopPropagation()}>
           <TrackName id={point.id} name={point.name} projectId={project.id} refresh={refresh} />
+          {point.box && (
+            <TrackName id={point.id} name={point.category} projectId={project.id} refresh={refresh} field="category" />
+          )}
           <div className="track-setup__row">
             <span className="lbl">Tracker</span>
             {/* No algorithm produced a composite, so there is none to choose.
@@ -648,6 +651,14 @@ function TrackStrip({
       ctx.fillRect(x0, STRIP_HEIGHT - 3, x1 - x0, 3);
     }
 
+    if (point.track_range) {
+      ctx.fillStyle = "#ffffff";
+      for (const frame of point.track_range) {
+        const x = Math.min(width - 1, atFrame(frame));
+        ctx.fillRect(x, 0, 2, STRIP_HEIGHT);
+      }
+    }
+
     // A run in flight, in the point's own colour: how far it has got.
     if (liveFrame != null) {
       ctx.fillStyle = color;
@@ -692,6 +703,7 @@ function TrackStrip({
     pickedAnchor,
     liveFrame,
     point.id,
+    point.track_range,
     color,
   ]);
 

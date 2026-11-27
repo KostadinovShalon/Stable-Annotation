@@ -1,19 +1,7 @@
-"""The clip's working range: the In and Out markers (todo 1).
+"""The clip's playback and video export range.
 
-"It's not always the full length of the video we want to track." Everything in
-Stable defaulted to the whole clip — :func:`stable.server.tracking.run_point_tracking`
-hardcoded ``(0, frame_count)`` and the export rendered every frame — so a
-thirty-second shot inside a ten-minute take cost ten minutes of tracking and ten
-minutes of encoding to get at.
-
-An In/Out pair is one piece of state that answers both. It bounds:
-
-* **tracking** — runs cover the range and leave the rest untouched (``NaN``), so
-  the operator's time goes where the shot is;
-* **export** — the render writes exactly the frames between the markers, unless
-  the export has been given a range of its own (see :func:`export_window` and
-  :class:`~stable.render.options.ExportRange`). Tracking wants a margin either
-  side of the shot; delivery does not.
+Track ranges are independent and stored on each point. The clip-wide In/Out
+markers bound playback and video rendering unless the export has its own range.
 
 Where it is kept
 ----------------
@@ -188,11 +176,10 @@ def export_window(
 ) -> tuple[int, int]:
     """Return the ``(start, end)`` frames an export should write.
 
-    The In/Out markers by default — they are the working range, and delivering
-    what you tracked is the common case. An
+    The clip-wide In/Out markers by default. An
     :class:`~stable.render.options.ExportRange` overrides either end of that for
     the render alone (todo 1, eighth round): tracking wants a margin either side of the shot
-    and delivery does not, so the two ranges have to be able to differ without
+    and delivery does not, so the ranges have to be able to differ without
     one of them being retyped every time the other changes.
 
     Args:

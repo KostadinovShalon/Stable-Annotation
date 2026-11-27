@@ -980,7 +980,7 @@ export function ExportPanel() {
       </div>
       <p className="export-screen__hint">
         {customRange
-          ? `Writing ${exportWindow[1] - exportWindow[0]} frames — the export's own range. The In/Out markers (${markers[0]}–${markers[1] - 1}) still bound tracking.`
+          ? `Writing ${exportWindow[1] - exportWindow[0]} frames — the export's own range. The clip In/Out markers remain ${markers[0]}–${markers[1] - 1}.`
           : `Following the In/Out markers, so this render writes frames ${exportWindow[0]}–${exportWindow[1] - 1}. Setting either end above makes it the export's own range and leaves the markers alone.`}
       </p>
 
@@ -1239,6 +1239,9 @@ export function ExportPanel() {
         </a>
         <a href={api.tracksExportUrl(project.id, "json")} download="tracks.json">
           tracks.json
+        </a>
+        <a href={api.tracksExportUrl(project.id, "coco")} download="tracks-coco.json">
+          COCO
         </a>
         <a
           href={api.tracksExportUrl(project.id, "ae")}

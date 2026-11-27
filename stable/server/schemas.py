@@ -127,6 +127,14 @@ class PointUpdate(BaseModel):
     enabled_for_solve: bool | None = None
     color: str | None = None
     name: str | None = None
+    category: str | None = None
+
+
+class TrackRangeUpdate(BaseModel):
+    """Replace a track's half-open frame range, or clear its override."""
+
+    start: int | None
+    end: int | None
 
 
 class DeriveTrackRequest(BaseModel):

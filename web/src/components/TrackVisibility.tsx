@@ -16,11 +16,12 @@ import { useProjectContext } from "../state/ProjectContext";
 /** How long the picker has to be still before the colour is stored. */
 const COMMIT_MS = 400;
 
-export function TrackName({ id, name, projectId, refresh }: {
+export function TrackName({ id, name, projectId, refresh, field = "name" }: {
   id: string;
   name: string | null;
   projectId: string;
   refresh: () => Promise<unknown>;
+  field?: "name" | "category";
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export function TrackName({ id, name, projectId, refresh }: {
     setDraft(null);
     if (value === (name ?? "")) return;
     try {
-      await api.updatePoint(projectId, id, { name: value });
+      await api.updatePoint(projectId, id, { [field]: value });
       await refresh();
       setError(null);
     } catch (err) {
@@ -41,11 +42,11 @@ export function TrackName({ id, name, projectId, refresh }: {
 
   return (
     <div className="field-row" onClick={(e) => e.stopPropagation()}>
-      <label htmlFor={`track-name-${id}`}>Name</label>
+      <label htmlFor={`track-${field}-${id}`}>{field === "name" ? "Name" : "Class"}</label>
       <input
-        id={`track-name-${id}`}
+        id={`track-${field}-${id}`}
         value={draft ?? name ?? ""}
-        placeholder={id}
+        placeholder={field === "name" ? id : "uncategorized"}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => void commit()}
         onKeyDown={(e) => {

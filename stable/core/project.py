@@ -220,6 +220,8 @@ class PointSpec:
             file; ``None`` until the point has been tracked.
         corrections: The non-destructive edit layer, applied in order.
         name: An optional display name; the unique id remains unchanged.
+        category: An optional object class for annotation exports.
+        track_range: Optional half-open frame range for this track.
         color: The colour the UI draws this point in, as ``#rrggbb``, or
             ``None`` to let it pick one from its palette. The palette has eight
             entries and a project may have more points than that, so two tracks
@@ -250,6 +252,8 @@ class PointSpec:
     color: str | None = None
     derived_from: list[str] = field(default_factory=list)
     name: str | None = None
+    category: str | None = None
+    track_range: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         """Normalise and validate :attr:`color` (dataclass hook).
@@ -290,6 +294,8 @@ class PointSpec:
             "color": self.color,
             "derived_from": list(self.derived_from),
             "name": self.name,
+            "category": self.category,
+            "track_range": list(self.track_range) if self.track_range is not None else None,
         }
 
     @classmethod
@@ -301,6 +307,13 @@ class PointSpec:
         """
         if "id" not in data:
             raise ProjectError("point entry is missing 'id'")
+        track_range = data.get("track_range")
+        if track_range is not None and (
+            not isinstance(track_range, (list, tuple))
+            or len(track_range) != 2
+            or any(not isinstance(value, int) or isinstance(value, bool) for value in track_range)
+        ):
+            raise ProjectError("track_range must contain two integer frame numbers")
         return cls(
             id=str(data["id"]),
             queries=[Query.from_dict(q) for q in data.get("queries", [])],
@@ -315,6 +328,8 @@ class PointSpec:
             # every point written before composites existed was.
             derived_from=[str(source) for source in data.get("derived_from") or []],
             name=data.get("name") or None,
+            category=data.get("category") or None,
+            track_range=(track_range[0], track_range[1]) if track_range is not None else None,
         )
 
     def sorted_queries(self) -> list[Query]:
@@ -681,6 +696,10 @@ class Project:
             if spec.id in seen:
                 raise ProjectError(f"duplicate point id {spec.id!r}")
             seen.add(spec.id)
+            if spec.track_range is not None:
+                start, end = spec.track_range
+                if start < 0 or end <= start or (self.video.frames and end > self.video.frames):
+                    raise ProjectError(f"point {spec.id!r} has an invalid track range")
             if self.video.frames:
                 for query in spec.queries:
                     if query.frame >= self.video.frames:

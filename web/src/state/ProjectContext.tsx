@@ -218,9 +218,7 @@ interface ProjectContextValue {
   /**
    * Whether Play stays inside the In/Out markers (todo 1, sixth round).
    *
-   * Tracking and the export have honoured the range since it existed; playback
-   * was the last thing that did not, so reviewing the section you are actually
-   * working on meant watching the whole clip go past it. Lives here rather than
+   * Playback can follow the same clip range as video export. Lives here rather than
    * in the timeline because the range does, and because the two have to agree
    * about what "inside" means — `out` is exclusive.
    */
@@ -228,7 +226,7 @@ interface ProjectContextValue {
   setPlayRangeOnly: (on: boolean) => void;
 
   // -- the working range: In/Out markers (todo 1) --
-  /** What tracking and export are limited to, or null before it has loaded. */
+  /** Clip-wide playback and export range, or null before it has loaded. */
   clipRange: ClipRangeInfo | null;
   setRangeMarker: (marker: "in" | "out", frame: number) => Promise<void>;
   clearRange: () => Promise<void>;
@@ -236,7 +234,7 @@ interface ProjectContextValue {
    * Jump the playhead to a marker.
    *
    * "out" lands on `out - 1`, the last frame *inside* the range: `out` is
-   * exclusive and names a frame that will be neither tracked nor exported,
+   * exclusive and names a frame that will not be exported,
    * which is not where "go to the out point" means to land. Does nothing when
    * no range is set — there is no marker to go to.
    */

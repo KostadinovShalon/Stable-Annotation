@@ -21,16 +21,8 @@ const STRIP_HEIGHT = 28;
  * in red when one reached them and disagreed — "this anchor was never hit, go
  * look at it".
  */
-/**
- * Why the range and the solve can disagree.
- *
- * The solve is measured *from* its reference frame, so a reference frame
- * outside the In/Out range has no tracked points on it and the solve refuses
- * (with a message saying so). Surfacing it here is cheaper than discovering it
- * from a failed job.
- */
 const RANGE_HELP =
-  "Tracking and export are limited to these frames. Keep the solve's reference frame inside the range, or the solve will have no tracked points to measure from.";
+  "Clip-wide playback and video export use these markers. Each track has its own range in its edits.";
 
 export function Timeline() {
   const {
@@ -91,7 +83,7 @@ export function Timeline() {
   //
   // What it plays is the In/Out range when the operator asks for that (todo 1,
   // sixth round) and the whole clip otherwise. `out` is exclusive everywhere in
-  // this app — the strip dims from it, tracking and the export stop before it —
+  // this app — the strip dims from it and video export stops before it —
   // so the last frame played is `out - 1`, and reaching it stops and returns to
   // `in`, which is exactly what reaching the end of the clip already does.
   const frameRef = useRef(currentFrame);
@@ -240,7 +232,7 @@ export function Timeline() {
     }
 
     // Everything outside the In/Out range is dimmed: it is not going to be
-    // tracked and will not be exported, and that should be visible at a glance
+    // not included in the video export, which should be visible at a glance
     // rather than only in a panel.
     if (clipRange && !clipRange.whole_clip) {
       ctx.save();
@@ -334,11 +326,11 @@ export function Timeline() {
           {(project.video.fps * playbackRate).toFixed(1)} fps
           {playbackRate !== 1 && ` (clip is ${project.video.fps.toFixed(2)})`}
         </span>
-        {/* In/Out markers (todo 1): what tracking and export are limited to.
+        {/* Clip-wide In/Out markers for playback and video export.
             Setting them was never the hard part — finding them again on a long
             clip was, so each one also has a "go there" button beside it. */}
         <span className="timeline__range">
-          <button onClick={() => void setRangeMarker("in", currentFrame)} title="Set the in point to this frame (I)">
+          <button onClick={() => void setRangeMarker("in", currentFrame)} title="Set the clip in point to this frame (I)">
             [ In
           </button>
           <button
@@ -357,14 +349,14 @@ export function Timeline() {
           >
             ⇥
           </button>
-          <button onClick={() => void setRangeMarker("out", currentFrame + 1)} title="Set the out point to this frame (O)">
+          <button onClick={() => void setRangeMarker("out", currentFrame + 1)} title="Set the clip out point to this frame (O)">
             Out ]
           </button>
           <span className="timeline__range-label" title={RANGE_HELP}>
             {ranged ? `${ranged.in}–${ranged.out - 1} (${ranged.frames}f)` : "whole clip"}
           </span>
           {ranged && (
-            <button onClick={() => void clearRange()} title="Track and export the whole clip again">
+            <button onClick={() => void clearRange()} title="Use the whole clip for playback and video export">
               reset
             </button>
           )}

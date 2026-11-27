@@ -72,6 +72,8 @@ export function TrackEdits({ pointId }: { pointId: string }) {
   } = useProjectContext();
 
   const track = tracks[pointId];
+  const point = project.points.find((entry) => entry.id === pointId);
+  const currentRange = point?.track_range ?? [0, project.video.frames];
   const corrections = track?.corrections ?? [];
   const gaps = track?.gaps ?? [];
 
@@ -147,6 +149,16 @@ export function TrackEdits({ pointId }: { pointId: string }) {
     }
   }
 
+  async function setTrackRange(start: number | null, end: number | null) {
+    setEditError(null);
+    try {
+      await api.updateTrackRange(project.id, pointId, { start, end });
+      await afterEdit(pointId);
+    } catch (err) {
+      setEditError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   // Nothing to say about a track with no edits and no gaps, so the section is
   // not drawn at all rather than drawn empty — most cards are in that state.
   const worthShowing = corrections.length > 0 || gaps.length > 0 || open;
@@ -195,6 +207,23 @@ export function TrackEdits({ pointId }: { pointId: string }) {
 
       {open && (
         <>
+          <div className="field-row">
+            <label>Track In / Out</label>
+            <span>{currentRange[0]}–{currentRange[1] - 1}</span>
+            <button onClick={() => void setTrackRange(currentFrame, currentRange[1])}>
+              Set in here
+            </button>
+            <button onClick={() => void setTrackRange(currentRange[0], currentFrame + 1)}>
+              Set out here
+            </button>
+            <button onClick={() => void setTrackRange(0, project.video.frames)}>
+              Whole clip
+            </button>
+          </div>
+          <p className="modal__hint">
+            Track limits are independent of the clip-wide export markers. Hide multiple
+            intervals below when the object leaves view; each edit can be undone.
+          </p>
           <div className="field-row">
             <label>Frames</label>
             <input
@@ -245,7 +274,7 @@ export function TrackEdits({ pointId }: { pointId: string }) {
                 })
               }
             >
-              Delete range
+              Hide range
             </button>
           </div>
           <p className="modal__hint">

@@ -1,13 +1,4 @@
-"""In/Out markers: what tracking and export are limited to (todo 1).
-
-"It's not always the full length of the video we want to track." The answer had
-to bound both halves of the work, and the user confirmed both: a run covers the
-range and nothing outside it, and an export writes exactly those frames.
-
-The most important tests here are the two negative ones — a project that never
-sets a range behaves exactly as it did before, and a stale range (set on a
-longer clip) is clamped rather than crashing a run.
-"""
+"""Independent clip-wide export and per-track In/Out ranges."""
 
 from __future__ import annotations
 
@@ -113,6 +104,9 @@ def test_tracking_covers_the_range_and_nothing_outside_it(client, project):
     project_id, source = project
     point_id = place(client, project_id, source, frame=12)
     client.put(f"/api/projects/{project_id}/range", json={"in": 8, "out": 20})
+    client.put(
+        f"/api/projects/{project_id}/points/{point_id}/range", json={"start": 8, "end": 20}
+    )
 
     submitted = client.post(f"/api/projects/{project_id}/points/{point_id}/track", json={})
     assert wait_job(client, project_id, submitted.json()["job_id"])["status"] == "done"
@@ -125,10 +119,29 @@ def test_tracking_covers_the_range_and_nothing_outside_it(client, project):
     assert not covered[20:].any(), "nothing after the out point"
 
 
+def test_track_range_overrides_clip_markers_when_tracking(client, project):
+    project_id, source = project
+    point_id = place(client, project_id, source, frame=12)
+    client.put(f"/api/projects/{project_id}/range", json={"in": 2, "out": 8})
+    response = client.put(
+        f"/api/projects/{project_id}/points/{point_id}/range", json={"start": 10, "end": 18}
+    )
+    assert response.status_code == 200
+    submitted = client.post(f"/api/projects/{project_id}/points/{point_id}/track", json={})
+    assert wait_job(client, project_id, submitted.json()["job_id"])["status"] == "done"
+    xs = client.get(f"/api/projects/{project_id}/points/{point_id}/track").json()["x"]
+    assert all(value is not None for value in xs[10:18])
+    assert all(value is None for value in xs[:10] + xs[18:])
+    assert client.get(f"/api/projects/{project_id}/range").json()["out"] == 8
+
+
 def test_an_anchor_outside_the_range_is_reported_not_silently_ignored(client, project):
     project_id, source = project
     point_id = place(client, project_id, source, frame=2)
     client.put(f"/api/projects/{project_id}/range", json={"in": 10, "out": 20})
+    client.put(
+        f"/api/projects/{project_id}/points/{point_id}/range", json={"start": 10, "end": 20}
+    )
 
     submitted = client.post(f"/api/projects/{project_id}/points/{point_id}/track", json={})
     job = wait_job(client, project_id, submitted.json()["job_id"])
@@ -146,6 +159,16 @@ def test_without_a_range_tracking_still_covers_the_whole_clip(client, project):
     track = client.get(f"/api/projects/{project_id}/points/{point_id}/track").json()
     xs = np.asarray([np.nan if v is None else v for v in track["x"]], dtype=float)
     assert np.isfinite(xs).sum() == source.frame_count
+
+
+def test_clip_markers_no_longer_limit_a_track_without_its_own_range(client, project):
+    project_id, source = project
+    point_id = place(client, project_id, source, frame=0)
+    client.put(f"/api/projects/{project_id}/range", json={"in": 10, "out": 20})
+    submitted = client.post(f"/api/projects/{project_id}/points/{point_id}/track", json={})
+    assert wait_job(client, project_id, submitted.json()["job_id"])["status"] == "done"
+    xs = client.get(f"/api/projects/{project_id}/points/{point_id}/track").json()["x"]
+    assert all(value is not None for value in xs)
 
 
 def test_the_export_writes_exactly_the_ranged_frames(client, project, workspace):

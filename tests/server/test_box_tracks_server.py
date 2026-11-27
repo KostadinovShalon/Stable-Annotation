@@ -108,6 +108,75 @@ def seed_sized_track(workspace: Workspace, pid: str, point_id: str) -> None:
     workspace.update_project(pid, _mutate)
 
 
+def test_coco_export_uses_box_classes_and_corrected_visibility(client, project_id, workspace):
+    first = make_box(client, project_id)["id"]
+    second = make_box(client, project_id)["id"]
+    third = make_box(client, project_id)["id"]
+    for point_id in (first, second, third):
+        seed_sized_track(workspace, project_id, point_id)
+    for point_id in (first, second):
+        response = client.patch(
+            f"/api/projects/{project_id}/points/{point_id}", json={"category": " car "}
+        )
+        assert response.json()["category"] == "car"
+    response = client.post(
+        f"/api/projects/{project_id}/points/{first}/corrections",
+        json={"kind": "delete_range", "start": 2, "end": 3},
+    )
+    assert response.status_code == 200, response.text
+    result = client.get(f"/api/projects/{project_id}/export/tracks?format=coco")
+    assert result.status_code == 200
+    coco = result.json()
+    assert coco["info"]["video_file_name"] == workspace.load_meta(project_id).original_filename
+    assert coco["images"][0]["file_name"] == "frame_000000"
+    assert coco["images"][0]["width"] == workspace.load_project(project_id).video.w
+    categories = {entry["name"]: entry["id"] for entry in coco["categories"]}
+    assert set(categories) == {"car", "uncategorized"}
+    first_frame = [a for a in coco["annotations"] if a["image_id"] == 1]
+    assert len(first_frame) == 3
+    annotation = next(a for a in first_frame if a["track_id"] == first)
+    assert annotation["bbox"] == [25.0, 21.5, 10.0, 5.0]
+    assert annotation["area"] == 50.0
+    assert annotation["category_id"] == categories["car"]
+    assert not any(a["track_id"] == first and a["image_id"] in (3, 4)
+                   for a in coco["annotations"])
+    assert len({a["id"] for a in coco["annotations"]}) == len(coco["annotations"])
+
+
+def test_track_range_and_multiple_hidden_intervals_are_independent(client, project_id, workspace):
+    first = make_box(client, project_id)["id"]
+    second = make_box(client, project_id)["id"]
+    for point_id in (first, second):
+        seed_sized_track(workspace, project_id, point_id)
+    base = f"/api/projects/{project_id}/points"
+    assert client.put(f"{base}/{first}/range", json={"start": 2, "end": 12}).status_code == 200
+    for start, end in ((4, 5), (8, 9)):
+        assert client.post(
+            f"{base}/{first}/corrections",
+            json={"kind": "delete_range", "start": start, "end": end},
+        ).status_code == 200
+    first_track = client.get(f"{base}/{first}/track").json()
+    second_track = client.get(f"{base}/{second}/track").json()
+    assert first_track["x"][1] is None
+    assert first_track["x"][2] is not None
+    assert all(first_track["x"][frame] is None for frame in (4, 5, 8, 9, 12))
+    assert all(second_track["x"][frame] is not None for frame in (1, 4, 8, 12))
+    assert workspace.load_project(project_id).point(first).track_range == (2, 12)
+    coco = client.get(f"/api/projects/{project_id}/export/tracks?format=coco").json()
+    first_frames = {
+        row["image_id"] - 1 for row in coco["annotations"] if row["track_id"] == first
+    }
+    assert first_frames == {2, 3, 6, 7, 10, 11}
+
+    rejected = client.put(f"{base}/{first}/range", json={"start": 9, "end": 3})
+    assert rejected.status_code == 400
+    assert workspace.load_project(project_id).point(first).track_range == (2, 12)
+    assert client.put(f"{base}/{first}/range", json={"start": None, "end": None}).status_code == 200
+    restored = client.get(f"{base}/{first}/track").json()
+    assert restored["x"][1] is not None
+    assert restored["x"][4] is None
+
+
 # -- creating a box track -----------------------------------------------------
 
 
@@ -334,7 +403,9 @@ def test_a_point_tracks_payload_has_no_sizes(client, project_id):
 
 def test_unknown_frames_have_null_sizes(client, project_id):
     point_id = make_box(client, project_id, frame=10)["id"]
-    client.put(f"/api/projects/{project_id}/range", json={"in": 8, "out": 20})
+    client.put(
+        f"/api/projects/{project_id}/points/{point_id}/range", json={"start": 8, "end": 20}
+    )
     track(client, project_id, point_id)
 
     body = client.get(f"/api/projects/{project_id}/points/{point_id}/track").json()

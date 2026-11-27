@@ -129,12 +129,12 @@ def _jobs() -> JobManager:
 # -- data export ---------------------------------------------------------------
 
 
-TRACK_FORMATS = ("json", "csv", AE_FORMAT)
+TRACK_FORMATS = ("json", "csv", AE_FORMAT, "coco")
 """Formats ``GET /export/tracks`` can produce.
 
 ``json``/``csv`` are the numbers; ``ae`` is After Effects keyframe data, which
 is the half of todo 18 that "use in other applications" actually needs — see
-:mod:`stable.core.trackdata`.
+:mod:`stable.core.trackdata`. ``coco`` exports visible bounding-box annotations.
 """
 
 
@@ -142,7 +142,7 @@ is the half of todo 18 that "use in other applications" actually needs — see
 def export_tracks(
     project_id: str, format: str = "json", workspace: Workspace = Depends(_workspace)
 ) -> Response:
-    """Export every point's (corrected) track as CSV, JSON or AE keyframe data.
+    """Export corrected tracks as CSV, JSON, COCO or AE keyframe data.
 
     Args:
         format: One of :data:`TRACK_FORMATS`.
@@ -155,6 +155,9 @@ def export_tracks(
 
     if format == AE_FORMAT:
         return _export_after_effects(project)
+
+    if format == "coco":
+        return _export_coco(project, workspace.load_meta(project_id).original_filename)
 
     rows: list[dict[str, Any]] = []
     for point in project.points:
@@ -193,6 +196,52 @@ def export_tracks(
         content=buffer.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=tracks.csv"},
+    )
+
+
+def _export_coco(project: Project, filename: str) -> Response:
+    """Export visible box samples as COCO object-detection annotations."""
+    tracks = []
+    for point in project.points:
+        track = load_display_track(project, point)
+        if track is not None and track.sizes is not None:
+            tracks.append((point, track))
+    names = sorted({point.category or "uncategorized" for point, _ in tracks})
+    categories = [{"id": i + 1, "name": name, "supercategory": ""} for i, name in enumerate(names)]
+    category_ids = {row["name"]: row["id"] for row in categories}
+    annotations: list[dict[str, Any]] = []
+    for point, track in tracks:
+        for frame in range(track.n_frames):
+            position, size = track.position_at(frame), track.size_at(frame)
+            if not track.visible[frame] or position is None or size is None:
+                continue
+            x, y = position
+            w, h = size
+            annotations.append({
+                "id": len(annotations) + 1,
+                "image_id": frame + 1,
+                "category_id": category_ids[point.category or "uncategorized"],
+                "bbox": [x - w / 2, y - h / 2, w, h],
+                "area": w * h,
+                "iscrowd": 0,
+                "segmentation": [],
+                "track_id": point.id,
+            })
+    payload = {
+        "info": {"video_file_name": filename},
+        "licenses": [],
+        "images": [
+            {"id": frame + 1, "file_name": f"frame_{frame:06d}",
+             "width": project.video.w, "height": project.video.h}
+            for frame in range(project.video.frames)
+        ],
+        "annotations": annotations,
+        "categories": categories,
+    }
+    return Response(
+        content=json.dumps(payload, allow_nan=False),
+        media_type="application/json",
+        headers={"Content-Disposition": "attachment; filename=tracks-coco.json"},
     )
 
 

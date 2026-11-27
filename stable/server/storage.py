@@ -44,6 +44,7 @@ __all__ = ["ProjectNotFoundError", "ProjectMeta", "Workspace"]
 
 PROJECT_FILENAME = "project.stable.json"
 META_FILENAME = "meta.json"
+COLLECTIONS_FILENAME = "collections.json"
 
 
 def _is_within(path: str | Path, directory: Path) -> bool:
@@ -149,6 +150,78 @@ class Workspace:
         return directory
 
     # -- CRUD ----------------------------------------------------------------
+
+    def list_collections(self) -> list[dict[str, Any]]:
+        """Return multi-video project collections."""
+        with self._lock:
+            path = self.root / COLLECTIONS_FILENAME
+            if not path.exists():
+                return []
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                raise ProjectError("invalid collections file")
+            return data
+
+    def save_collections(self, collections: list[dict[str, Any]]) -> None:
+        """Atomically persist collection metadata."""
+        path = self.root / COLLECTIONS_FILENAME
+        temp = self.root / f"{COLLECTIONS_FILENAME}.tmp"
+        temp.write_text(json.dumps(collections, indent=2), encoding="utf-8")
+        temp.replace(path)
+
+    def get_collection(self, collection_id: str) -> dict[str, Any]:
+        """Return a collection by its opaque identifier."""
+        for collection in self.list_collections():
+            if collection["id"] == collection_id:
+                return collection
+        raise ProjectNotFoundError(f"no multi-video project with id {collection_id!r}")
+
+    def create_collection(self, name: str, description: str) -> dict[str, Any]:
+        """Create an empty multi-video project."""
+        if not name.strip():
+            raise ProjectError("project name cannot be empty")
+        collection = {
+            "id": uuid4().hex[:12], "name": name.strip(), "description": description,
+            "created_at": time.time(), "video_ids": [],
+        }
+        with self._lock:
+            collections = self.list_collections()
+            collections.append(collection)
+            self.save_collections(collections)
+        return collection
+
+    def update_collection(
+        self, collection_id: str, *, name: str | None = None, description: str | None = None,
+        add_video: str | None = None,
+    ) -> dict[str, Any]:
+        """Update metadata or add a video to a multi-video project."""
+        if name is not None and not name.strip():
+            raise ProjectError("project name cannot be empty")
+        with self._lock:
+            collections = self.list_collections()
+            collection = next((c for c in collections if c["id"] == collection_id), None)
+            if collection is None:
+                raise ProjectNotFoundError(f"no multi-video project with id {collection_id!r}")
+            if name is not None:
+                collection["name"] = name.strip()
+            if description is not None:
+                collection["description"] = description
+            if add_video is not None:
+                self.load_meta(add_video)
+                if any(add_video in c["video_ids"] for c in collections):
+                    raise ProjectError("video already belongs to a multi-video project")
+                collection["video_ids"].append(add_video)
+            self.save_collections(collections)
+            return collection
+
+    def delete_collection(self, collection_id: str) -> None:
+        """Delete a collection and its videos."""
+        with self._lock:
+            collection = self.get_collection(collection_id)
+            for video_id in list(collection["video_ids"]):
+                self.delete_project(video_id)
+            collections = self.list_collections()
+            self.save_collections([c for c in collections if c["id"] != collection_id])
 
     def create_project(
         self, *, video_bytes: bytes, original_filename: str, name: str | None = None
@@ -357,7 +430,15 @@ class Workspace:
             for key in [k for k in self._proxy_cache if k[0] == project_id]:
                 self._proxy_cache.pop(key, None)
             directory = self._require_dir(project_id)
-            shutil.rmtree(directory, ignore_errors=True)
+            shutil.rmtree(directory)
+            collections = self.list_collections()
+            changed = False
+            for collection in collections:
+                if project_id in collection["video_ids"]:
+                    collection["video_ids"].remove(project_id)
+                    changed = True
+            if changed:
+                self.save_collections(collections)
 
     # -- runtime objects -----------------------------------------------------
 

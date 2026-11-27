@@ -46,6 +46,7 @@ from ..schemas import (
     PointCreate,
     PointUpdate,
     TemplateOptionsUpdate,
+    TrackRangeUpdate,
     TrackRequest,
 )
 from ..serialize import box_patch_radius, point_summary
@@ -343,11 +344,44 @@ def update_point(
             spec.color = color
         if body.name is not None:
             spec.name = body.name.strip() or None
+        if body.category is not None:
+            spec.category = body.category.strip() or None
 
     try:
         project = workspace.update_project(project_id, _mutate)
     except StableError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return point_summary(project, project.point(point_id))
+
+
+@router.put("/{point_id}/range")
+def update_track_range(
+    project_id: str,
+    point_id: str,
+    body: TrackRangeUpdate,
+    workspace: Workspace = Depends(_workspace),
+) -> dict[str, Any]:
+    """Set a track's own half-open range, or clear the override."""
+    def _mutate(project: Project) -> None:
+        try:
+            point = project.point(point_id)
+        except ProjectError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        if body.start is None and body.end is None:
+            point.track_range = None
+        elif (
+            body.start is None or body.end is None
+            or not 0 <= body.start < body.end <= project.video.frames
+        ):
+            raise ProjectError("track range must satisfy 0 <= start < end <= frame count")
+        else:
+            point.track_range = (body.start, body.end)
+
+    try:
+        project = workspace.update_project(project_id, _mutate)
+    except StableError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    motion_glue.clear_plan_cache(project_id)
     return point_summary(project, project.point(point_id))
 
 

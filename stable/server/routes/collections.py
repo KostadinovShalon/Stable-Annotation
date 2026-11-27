@@ -1,0 +1,153 @@
+"""Multi-video projects built from the existing single-video workspaces."""
+
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel
+
+from ...core.errors import StableError
+from ..jobs import JobManager, get_job_manager
+from ..storage import Workspace, get_workspace
+from .export import TRACK_FORMATS, export_tracks
+from .projects import _submit_proxy_job
+
+router = APIRouter(prefix="/collections", tags=["multi-video projects"])
+
+
+class CollectionCreate(BaseModel):
+    """Fields for a new multi-video project."""
+
+    name: str
+    description: str = ""
+
+
+class CollectionUpdate(BaseModel):
+    """Fields to update on a multi-video project."""
+
+    name: str | None = None
+    description: str | None = None
+
+
+def _detail(workspace: Workspace, collection: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **collection,
+        "videos": [workspace.load_meta(video_id).to_dict() for video_id in collection["video_ids"]],
+    }
+
+
+@router.get("")
+def list_collections(workspace: Workspace = Depends(get_workspace)) -> list[dict[str, Any]]:
+    """List multi-video projects and their videos."""
+    return [_detail(workspace, item) for item in workspace.list_collections()]
+
+
+@router.post("")
+def create_collection(
+    body: CollectionCreate, workspace: Workspace = Depends(get_workspace)
+) -> dict[str, Any]:
+    """Create an empty multi-video project."""
+    return _detail(workspace, workspace.create_collection(body.name, body.description))
+
+
+@router.get("/{collection_id}")
+def get_collection(
+    collection_id: str, workspace: Workspace = Depends(get_workspace)
+) -> dict[str, Any]:
+    """Return one multi-video project."""
+    return _detail(workspace, workspace.get_collection(collection_id))
+
+
+@router.patch("/{collection_id}")
+def update_collection(
+    collection_id: str, body: CollectionUpdate, workspace: Workspace = Depends(get_workspace)
+) -> dict[str, Any]:
+    """Rename or update the description of a multi-video project."""
+    return _detail(workspace, workspace.update_collection(
+        collection_id, name=body.name, description=body.description
+    ))
+
+
+@router.delete("/{collection_id}")
+def delete_collection(
+    collection_id: str,
+    workspace: Workspace = Depends(get_workspace),
+    jobs: JobManager = Depends(get_job_manager),
+) -> dict[str, str]:
+    """Delete the project and its videos once their jobs have finished."""
+    collection = workspace.get_collection(collection_id)
+    if any(
+        job["status"] in ("queued", "running")
+        for video_id in collection["video_ids"]
+        for job in jobs.snapshot(video_id)
+    ):
+        raise HTTPException(status_code=409, detail="wait for video jobs to finish before deleting")
+    workspace.delete_collection(collection_id)
+    return {"status": "deleted"}
+
+
+@router.post("/{collection_id}/videos")
+async def upload_videos(
+    collection_id: str,
+    files: list[UploadFile] = File(...),
+    workspace: Workspace = Depends(get_workspace),
+    jobs: JobManager = Depends(get_job_manager),
+) -> dict[str, Any]:
+    """Upload multiple videos, reporting each failure without hiding successes."""
+    workspace.get_collection(collection_id)
+    uploaded: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for file in files:
+        filename = file.filename or "video.mp4"
+        data = await file.read()
+        if not data:
+            errors.append({"file": filename, "error": "uploaded file is empty"})
+            continue
+        try:
+            meta, _ = workspace.create_project(video_bytes=data, original_filename=filename)
+        except StableError as exc:
+            errors.append({"file": filename, "error": str(exc)})
+            continue
+        try:
+            workspace.update_collection(collection_id, add_video=meta.id)
+        except StableError as exc:
+            errors.append({
+                "file": filename,
+                "error": f"{exc}; uploaded video remains standalone as {meta.id}",
+            })
+            continue
+        job_id = _submit_proxy_job(workspace, jobs, meta.id)
+        uploaded.append({**meta.to_dict(), "proxy_job_id": job_id})
+    return {"uploaded": uploaded, "errors": errors}
+
+
+@router.get("/{collection_id}/export")
+def export_collection(
+    collection_id: str,
+    format: str = "csv",
+    workspace: Workspace = Depends(get_workspace),
+) -> Response:
+    """Export all videos' tracks in a ZIP, with a video manifest."""
+    if format not in TRACK_FORMATS:
+        raise HTTPException(
+            status_code=400, detail=f"format must be one of {', '.join(TRACK_FORMATS)}"
+        )
+    collection = workspace.get_collection(collection_id)
+    buffer = io.BytesIO()
+    extension = {"csv": "csv", "json": "json", "coco": "json", "ae": "txt"}[format]
+    with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "videos.json", json.dumps(_detail(workspace, collection)["videos"], indent=2)
+        )
+        for video_id in collection["video_ids"]:
+            exported = export_tracks(video_id, format, workspace)
+            archive.writestr(f"{video_id}/tracks.{extension}", exported.body)
+    return Response(
+        content=buffer.getvalue(), media_type="application/zip",
+        headers={"Content-Disposition": "attachment; filename=project-tracks.zip"},
+    )

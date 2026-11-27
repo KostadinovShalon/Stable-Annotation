@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../api/client";
-import type { ProjectDetail, ProjectMeta } from "../types";
+import type { ProjectDetail, ProjectMeta, VideoCollection } from "../types";
+import { CollectionProjects } from "./CollectionProjects";
 import { ModelManager } from "./ModelManager";
 
 /**
@@ -53,6 +54,7 @@ function uploadProjectWithProgress(
 /** Landing screen: open an existing project or upload a video to start a new one. */
 export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void }) {
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const [collections, setCollections] = useState<VideoCollection[]>([]);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -60,10 +62,19 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
   const [name, setName] = useState("");
   const [modelsOpen, setModelsOpen] = useState(false);
 
-  const refresh = () => api.listProjects().then(setProjects).catch(() => undefined);
+  const refresh = async () => {
+    try {
+      const [videos, groups] = await Promise.all([api.listProjects(), api.listCollections()]);
+      setProjects(videos);
+      setCollections(groups);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  };
 
   useEffect(() => {
-    refresh();
+    void refresh().catch(() => undefined);
   }, []);
 
   async function handleUpload() {
@@ -93,7 +104,7 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
     evt.stopPropagation();
     if (!confirm("Delete this project? This cannot be undone.")) return;
     await api.deleteProject(projectId);
-    refresh();
+    await refresh();
   }
 
   return (
@@ -131,11 +142,13 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
         {error && <div className="error-text">{error}</div>}
       </section>
 
-      {projects.length > 0 && (
+      <CollectionProjects collections={collections} refresh={refresh} onOpen={onOpen} />
+
+      {projects.filter((p) => !collections.some((c) => c.video_ids.includes(p.id))).length > 0 && (
         <section className="picker__panel">
           <h2>Existing projects</h2>
           <ul className="picker__list">
-            {projects.map((p) => (
+            {projects.filter((p) => !collections.some((c) => c.video_ids.includes(p.id))).map((p) => (
               <li key={p.id} className="picker__item" onClick={() => onOpen(p.id)}>
                 <span className="picker__item-name">{p.name}</span>
                 <span className="picker__item-file">{p.original_filename}</span>
