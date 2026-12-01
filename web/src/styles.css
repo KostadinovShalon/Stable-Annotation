@@ -102,6 +102,76 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+}
+
+.picker__panel > input {
+  min-width: 0;
+}
+
+.collection-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.collection-card h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.collection-card__summary {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.collection-card .field-row {
+  flex-wrap: wrap;
+}
+
+.collection-card .field-row input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.collection-card .field-row button {
+  flex: 0 0 auto;
+}
+
+.collection-card .error-text {
+  overflow-wrap: anywhere;
+}
+
+.collection-uploads {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.collection-uploads__heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--text-dim);
+}
+
+.collection-uploads__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.collection-uploads__bar {
+  width: 100%;
+  margin-top: 4px;
 }
 
 .picker__list {
@@ -113,8 +183,13 @@ button:disabled {
   gap: 6px;
 }
 
+.picker__list[hidden] {
+  display: none;
+}
+
 .picker__item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -123,24 +198,36 @@ button:disabled {
   background: var(--panel-alt);
 }
 
+.picker__item-tracking {
+  color: var(--text-dim);
+  font-size: 0.8rem;
+  flex: 0 0 auto;
+}
+
 .picker__item:hover {
   outline: 1px solid var(--accent);
 }
 
 .picker__item-name {
   font-weight: 600;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .picker__item-file {
   color: var(--text-dim);
   font-size: 0.8rem;
-  flex: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .picker__delete {
   color: var(--danger);
   border: none;
   background: none;
+  flex: 0 0 auto;
 }
 
 /* ---- workspace layout ---- */

@@ -40,6 +40,8 @@ def test_collection_crud_multi_upload_and_bulk_export(client, tiny_clip, workspa
         wait_job(client, row["id"], row["proxy_job_id"])
     listed = client.get(f"/api/collections/{collection_id}").json()
     assert [video["id"] for video in listed["videos"]] == ids
+    stats = {row["id"]: row["tracking_stats"] for row in client.get("/api/projects").json()}
+    assert all(stats[id] == {"tracked": 0, "total": 0} for id in ids)
 
     exported = client.get(f"/api/collections/{collection_id}/export?format=coco")
     assert exported.status_code == 200

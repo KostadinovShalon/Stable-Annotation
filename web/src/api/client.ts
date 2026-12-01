@@ -13,6 +13,7 @@ import type {
   ModelsResponse,
   PointSummary,
   ProjectDetail,
+  ProjectListItem,
   ProjectMeta,
   VideoCollection,
   RenderQueueState,
@@ -76,6 +77,45 @@ function patchJson<T>(path: string, body: unknown): Promise<T> {
   });
 }
 
+function uploadForm<T>(
+  path: string,
+  form: FormData,
+  onProgress: (fraction: number) => void,
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    xhr.upload.onload = () => onProgress(1);
+    xhr.onload = () => {
+      let body: unknown;
+      try {
+        body = JSON.parse(xhr.responseText);
+      } catch {
+        body = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (body === null || typeof body !== "object") {
+          reject(new Error("invalid upload response"));
+        } else {
+          resolve(body as T);
+        }
+      } else {
+        const detail =
+          body && typeof body === "object" && "detail" in body && typeof body.detail === "string"
+            ? body.detail
+            : xhr.statusText || `upload failed (${xhr.status})`;
+        reject(new ApiError(xhr.status, detail));
+      }
+    };
+    xhr.onerror = () => reject(new Error("upload failed — network error"));
+    xhr.onabort = () => reject(new Error("upload cancelled"));
+    xhr.send(form);
+  });
+}
+
 // -- meta ---------------------------------------------------------------
 
 export const getTrackers = (): Promise<TrackerInfo[]> => request("/api/trackers");
@@ -127,7 +167,7 @@ export const downloadHfModel = (key: string, token?: string): Promise<{ job_id: 
 
 // -- projects -------------------------------------------------------------
 
-export const listProjects = (): Promise<ProjectMeta[]> => request("/api/projects");
+export const listProjects = (): Promise<ProjectListItem[]> => request("/api/projects");
 
 export const listCollections = (): Promise<VideoCollection[]> => request("/api/collections");
 
@@ -141,12 +181,20 @@ export const updateCollection = (
 export const deleteCollection = (id: string): Promise<{ status: string }> =>
   request(`/api/collections/${id}`, { method: "DELETE" });
 
-export function uploadCollectionVideos(
-  id: string, files: File[],
-): Promise<{ uploaded: ProjectMeta[]; errors: { file: string; error: string }[] }> {
+export async function uploadCollectionVideo(
+  id: string, file: File, onProgress: (fraction: number) => void,
+): Promise<void> {
   const form = new FormData();
-  for (const file of files) form.append("files", file);
-  return request(`/api/collections/${id}/videos`, { method: "POST", body: form });
+  form.append("files", file);
+  const result = await uploadForm<{
+    uploaded: ProjectMeta[];
+    errors: { file: string; error: string }[];
+  }>(`/api/collections/${id}/videos`, form, onProgress);
+  if (!Array.isArray(result.errors) || !Array.isArray(result.uploaded)) {
+    throw new Error("invalid upload response");
+  }
+  if (result.errors.length) throw new Error(result.errors.map((entry) => entry.error).join("; "));
+  if (result.uploaded.length !== 1) throw new Error("upload response did not contain the video");
 }
 
 export const collectionExportUrl = (id: string, format: "csv" | "json" | "coco"): string =>
@@ -157,6 +205,15 @@ export function createProject(file: File, name: string): Promise<ProjectDetail> 
   form.append("file", file);
   if (name) form.append("name", name);
   return request("/api/projects", { method: "POST", body: form });
+}
+
+export function createProjectWithProgress(
+  file: File, name: string, onProgress: (fraction: number) => void,
+): Promise<ProjectDetail> {
+  const form = new FormData();
+  form.append("file", file);
+  if (name) form.append("name", name);
+  return uploadForm("/api/projects", form, onProgress);
 }
 
 export const getProject = (projectId: string): Promise<ProjectDetail> =>

@@ -157,6 +157,15 @@ export interface ProjectMeta {
   original_filename: string;
 }
 
+export interface ProjectTrackingStats {
+  tracked: number;
+  total: number;
+}
+
+export interface ProjectListItem extends ProjectMeta {
+  tracking_stats: ProjectTrackingStats | null;
+}
+
 export interface VideoCollection {
   id: string;
   name: string;

@@ -10,7 +10,9 @@ has something to scrub as soon as it is ready.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
+from zipfile import BadZipFile
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -24,10 +26,12 @@ from ..jobs import JobManager, get_job_manager
 from ..schemas import ClipRangeUpdate, ProjectRenameRequest, RenderSettingsUpdate
 from ..serialize import project_detail
 from ..storage import Workspace, get_workspace
+from ..tracking import load_display_track
 
 __all__ = ["router"]
 
 router = APIRouter(prefix="/projects", tags=["projects"])
+logger = logging.getLogger(__name__)
 
 
 def _workspace() -> Workspace:
@@ -86,8 +90,25 @@ async def create_project(
 
 @router.get("")
 def list_projects(workspace: Workspace = Depends(_workspace)) -> list[dict[str, Any]]:
-    """List every stored project, newest first."""
-    return [m.to_dict() for m in workspace.list_projects()]
+    """List every stored project, newest first, with tracked-object counts."""
+    result = []
+    for meta in workspace.list_projects():
+        item = meta.to_dict()
+        try:
+            project = workspace.load_project(meta.id)
+            tracked = 0
+            for point in project.points:
+                track = load_display_track(project, point)
+                if point.raw and track is None:
+                    raise FileNotFoundError(f"track data missing for {point.id}")
+                if track is not None and track.valid.any():
+                    tracked += 1
+            item["tracking_stats"] = {"tracked": tracked, "total": len(project.points)}
+        except (OSError, ValueError, EOFError, BadZipFile, StableError):
+            logger.warning("Cannot load tracking statistics for project %s", meta.id, exc_info=True)
+            item["tracking_stats"] = None
+        result.append(item)
+    return result
 
 
 @router.get("/{project_id}")

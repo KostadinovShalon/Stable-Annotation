@@ -1,9 +1,17 @@
 import { useRef, useState } from "react";
 import * as api from "../api/client";
-import type { VideoCollection } from "../types";
+import type { ProjectListItem, VideoCollection } from "../types";
 
-export function CollectionProjects({ collections, refresh, onOpen }: {
+interface VideoUpload {
+  name: string;
+  progress: number;
+  status: "uploading" | "processing" | "done" | "error";
+  error?: string;
+}
+
+export function CollectionProjects({ collections, projects, refresh, onOpen }: {
   collections: VideoCollection[];
+  projects: ProjectListItem[];
   refresh: () => Promise<void>;
   onOpen: (projectId: string) => void;
 }) {
@@ -11,6 +19,7 @@ export function CollectionProjects({ collections, refresh, onOpen }: {
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const projectStats = new Map(projects.map((project) => [project.id, project.tracking_stats]));
 
   async function create() {
     setBusy(true);
@@ -35,23 +44,29 @@ export function CollectionProjects({ collections, refresh, onOpen }: {
       <button disabled={busy || !name.trim()} onClick={() => void create()}>Create project</button>
       {error && <div className="error-text">{error}</div>}
       {collections.map((collection) => (
-        <CollectionCard key={collection.id} collection={collection} refresh={refresh} onOpen={onOpen} />
+        <CollectionCard key={collection.id} collection={collection} projectStats={projectStats} refresh={refresh} onOpen={onOpen} />
       ))}
     </section>
   );
 }
 
-function CollectionCard({ collection, refresh, onOpen }: {
+function CollectionCard({ collection, projectStats, refresh, onOpen }: {
   collection: VideoCollection;
+  projectStats: ReadonlyMap<string, ProjectListItem["tracking_stats"]>;
   refresh: () => Promise<void>;
   onOpen: (projectId: string) => void;
 }) {
   const [name, setName] = useState(collection.name);
   const [description, setDescription] = useState(collection.description);
   const [files, setFiles] = useState<File[]>([]);
+  const [uploads, setUploads] = useState<VideoUpload[]>([]);
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [videosExpanded, setVideosExpanded] = useState(false);
+  const videoStats = collection.videos.map((video) => projectStats.get(video.id));
+  const allStatsAvailable = videoStats.every((stats) => stats != null);
+  const trackedCount = videoStats.reduce((sum, stats) => sum + (stats?.tracked ?? 0), 0);
 
   async function act(action: () => Promise<void>) {
     setBusy(true);
@@ -69,14 +84,33 @@ function CollectionCard({ collection, refresh, onOpen }: {
   async function upload() {
     setBusy(true);
     setError(null);
+    setUploads(files.map((file) => ({ name: file.name, progress: 0, status: "uploading" })));
+    const updateUpload = (index: number, patch: Partial<VideoUpload>) => {
+      setUploads((current) =>
+        current.map((upload, i) => i === index ? { ...upload, ...patch } : upload),
+      );
+    };
     try {
-      const result = await api.uploadCollectionVideos(collection.id, files);
-      await refresh();
+      await Promise.all(files.map(async (file, index) => {
+        try {
+          await api.uploadCollectionVideo(collection.id, file, (fraction) => {
+            const progress = Math.max(0, Math.min(1, fraction));
+            updateUpload(index, {
+              progress,
+              status: progress === 1 ? "processing" : "uploading",
+            });
+          });
+          updateUpload(index, { progress: 1, status: "done" });
+        } catch (err) {
+          updateUpload(index, {
+            status: "error",
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }));
       setFiles([]);
       if (fileInput.current) fileInput.current.value = "";
-      if (result.errors.length) {
-        setError(result.errors.map((e) => `${e.file}: ${e.error}`).join("; "));
-      }
+      await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -85,8 +119,12 @@ function CollectionCard({ collection, refresh, onOpen }: {
   }
 
   return (
-    <div className="panel-section">
+    <div className="collection-card">
       <h3>{collection.name}</h3>
+      <div className="collection-card__summary">
+        {collection.videos.length} {collection.videos.length === 1 ? "video" : "videos"}
+        {" · "}{allStatsAvailable ? `${trackedCount} tracked` : "Tracking stats unavailable"}
+      </div>
       <div className="field-row">
         <input aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} />
         <input aria-label="Project description" value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -107,6 +145,33 @@ function CollectionCard({ collection, refresh, onOpen }: {
         </button>
       </div>
       {error && <div className="error-text">{error}</div>}
+      {uploads.length > 0 && (
+        <ul className="collection-uploads">
+          {uploads.map((upload, index) => (
+            <li key={index} className="collection-uploads__item">
+              <div className="collection-uploads__heading">
+                <span className="collection-uploads__name">{upload.name}</span>
+                <span className={upload.status === "error" ? "error-text" : ""} aria-live="polite">
+                  {upload.status === "uploading" && `Uploading ${Math.round(upload.progress * 100)}%`}
+                  {upload.status === "processing" && "Processing…"}
+                  {upload.status === "done" && "Uploaded"}
+                  {upload.status === "error" && `Failed: ${upload.error}`}
+                </span>
+              </div>
+              <div
+                className="job-progress__bar collection-uploads__bar"
+                role="progressbar"
+                aria-label={`Upload progress: ${upload.name}`}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(upload.progress * 100)}
+              >
+                <div className="job-progress__fill" style={{ width: `${upload.progress * 100}%` }} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {collection.videos.length > 0 && (
         <>
           <div className="export-links">
@@ -114,13 +179,26 @@ function CollectionCard({ collection, refresh, onOpen }: {
             <a href={api.collectionExportUrl(collection.id, "json")} download>JSON</a>
             <a href={api.collectionExportUrl(collection.id, "coco")} download>COCO</a>
           </div>
-          <ul className="picker__list">
-            {collection.videos.map((video) => (
-              <li key={video.id} className="picker__item" onClick={() => onOpen(video.id)}>
-                <span className="picker__item-name">{video.name}</span>
-                <span className="picker__item-file">{video.original_filename}</span>
-              </li>
-            ))}
+          <button
+            aria-expanded={videosExpanded}
+            aria-controls={`collection-videos-${collection.id}`}
+            onClick={() => setVideosExpanded((expanded) => !expanded)}
+          >
+            {videosExpanded ? "Hide videos" : "Show videos"}
+          </button>
+          <ul id={`collection-videos-${collection.id}`} className="picker__list" hidden={!videosExpanded}>
+            {collection.videos.map((video) => {
+              const stats = projectStats.get(video.id);
+              return (
+                <li key={video.id} className="picker__item" onClick={() => onOpen(video.id)}>
+                  <span className="picker__item-name">{video.name}</span>
+                  <span className="picker__item-file">{video.original_filename}</span>
+                  <span className="picker__item-tracking">
+                    {stats ? `${stats.tracked} tracked / ${stats.total} ${stats.total === 1 ? "track" : "tracks"}` : "Tracking stats unavailable"}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}

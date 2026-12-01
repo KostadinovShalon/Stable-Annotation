@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import numpy as np
 from fastapi.testclient import TestClient
 
-from ._helpers import upload_clip, wait_job
+from stable.core.project import Project
+from stable.core.types import PointTrack
+
+from ._helpers import seed_tracks, upload_clip, wait_job
 
 
 def test_create_project_generates_proxy(client: TestClient, tiny_clip) -> None:
@@ -53,6 +57,83 @@ def test_list_and_delete_project(client: TestClient, tiny_clip) -> None:
 
     missing = client.get(f"/api/projects/{detail['id']}")
     assert missing.status_code == 404
+
+
+def test_listing_counts_displayed_tracks(client: TestClient, tiny_clip, workspace) -> None:
+    detail = upload_clip(client, tiny_clip[0])
+    project_id = detail["id"]
+    wait_job(client, project_id, detail["proxy_job_id"])
+
+    def stats():
+        return next(p["tracking_stats"] for p in client.get("/api/projects").json()
+                    if p["id"] == project_id)
+
+    assert stats() == {"tracked": 0, "total": 0}
+    for _ in range(2):
+        response = client.post(
+            f"/api/projects/{project_id}/points",
+            json={"frame": 0, "x": 10, "y": 10, "tracker": "lk"},
+        )
+        assert response.status_code == 200
+    assert stats() == {"tracked": 0, "total": 2}
+
+    project = workspace.load_project(project_id)
+    n = project.video.frames
+    empty_path = workspace.tracks_dir(project_id) / "empty.npz"
+    empty_path.parent.mkdir(parents=True, exist_ok=True)
+    PointTrack(
+        points=np.full((n, 2), np.nan, dtype=np.float32),
+        confidence=np.zeros(n, dtype=np.float32),
+        visible=np.zeros(n, dtype=bool),
+    ).save_npz(empty_path)
+
+    def add_empty(project: Project) -> None:
+        project.points[0].raw = project.relative_path(str(empty_path))
+
+    workspace.update_project(project_id, add_empty)
+    assert stats() == {"tracked": 0, "total": 2}
+
+    positions = np.full((n, 2), np.nan, dtype=np.float32)
+    positions[0] = (10, 10)
+    tracked = PointTrack(
+        points=positions,
+        confidence=np.ones(n, dtype=np.float32),
+        visible=np.ones(n, dtype=bool),
+    )
+    point_id = seed_tracks(workspace, project_id, [tracked])[0]
+    assert stats() == {"tracked": 1, "total": 3}
+
+    def mask_track(project: Project) -> None:
+        project.point(point_id).track_range = (1, n)
+
+    workspace.update_project(project_id, mask_track)
+    assert stats() == {"tracked": 0, "total": 3}
+
+
+def test_listing_reports_missing_track_statistics(
+    client: TestClient, tiny_clip, workspace, caplog
+) -> None:
+    detail = upload_clip(client, tiny_clip[0])
+    project_id = detail["id"]
+    wait_job(client, project_id, detail["proxy_job_id"])
+    response = client.post(
+        f"/api/projects/{project_id}/points",
+        json={"frame": 0, "x": 10, "y": 10, "tracker": "lk"},
+    )
+    point_id = response.json()["id"]
+
+    def remove_track(project: Project) -> None:
+        project.point(point_id).raw = "tracks/missing.npz"
+
+    workspace.update_project(project_id, remove_track)
+    listing = client.get("/api/projects").json()
+    assert next(p["tracking_stats"] for p in listing if p["id"] == project_id) is None
+    assert "Cannot load tracking statistics" in caplog.text
+    missing_path = workspace.tracks_dir(project_id) / "missing.npz"
+    missing_path.parent.mkdir(parents=True, exist_ok=True)
+    missing_path.write_bytes(b"PK\x03\x04broken")
+    listing = client.get("/api/projects").json()
+    assert next(p["tracking_stats"] for p in listing if p["id"] == project_id) is None
 
 
 def test_rename_project(client: TestClient, tiny_clip) -> None:
