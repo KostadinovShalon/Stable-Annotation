@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import io
-import json
 import zipfile
+from collections import Counter
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -132,7 +133,7 @@ def export_collection(
     format: str = "csv",
     workspace: Workspace = Depends(get_workspace),
 ) -> Response:
-    """Export all videos' tracks in a ZIP, with a video manifest."""
+    """Export each video's tracks as a named file at the root of a ZIP."""
     if format not in TRACK_FORMATS:
         raise HTTPException(
             status_code=400, detail=f"format must be one of {', '.join(TRACK_FORMATS)}"
@@ -140,13 +141,29 @@ def export_collection(
     collection = workspace.get_collection(collection_id)
     buffer = io.BytesIO()
     extension = {"csv": "csv", "json": "json", "coco": "json", "ae": "txt"}[format]
+    video_ids = collection["video_ids"]
+    stems = []
+    for video_id in video_ids:
+        filename = workspace.load_meta(video_id).original_filename.replace("\\", "/")
+        stem = Path(filename).stem
+        stems.append(stem if stem not in ("", ".", "..") else "video")
+    counts = Counter(stem.casefold() for stem in stems)
+    taken = set(counts)
+    next_index: dict[str, int] = {}
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(
-            "videos.json", json.dumps(_detail(workspace, collection)["videos"], indent=2)
-        )
-        for video_id in collection["video_ids"]:
+        for video_id, stem in zip(video_ids, stems, strict=True):
+            name = stem
+            key = stem.casefold()
+            if counts[key] > 1:
+                index = next_index.get(key, 1)
+                name = f"{stem}_{index}"
+                while name.casefold() in taken:
+                    index += 1
+                    name = f"{stem}_{index}"
+                next_index[key] = index + 1
+                taken.add(name.casefold())
             exported = export_tracks(video_id, format, workspace)
-            archive.writestr(f"{video_id}/tracks.{extension}", exported.body)
+            archive.writestr(f"{name}.{extension}", exported.body)
     return Response(
         content=buffer.getvalue(), media_type="application/zip",
         headers={"Content-Disposition": "attachment; filename=project-tracks.zip"},

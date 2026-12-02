@@ -68,8 +68,10 @@ when a track is run again.
 
 The landing page also supports multi-video projects: create one, upload multiple
 videos, and open each video independently. Project track exports download as a
-ZIP with one file per video and a filename manifest. Deleting a multi-video
-project deletes all its videos and their data after confirmation.
+ZIP with one file per video at its root, named after the video with the export
+format's extension. Duplicate names are numbered (`video_1.csv`, `video_2.csv`);
+numbered names already in use are skipped. Deleting a multi-video project
+deletes all its videos and their data after confirmation.
 Each uploaded video shows its own transfer progress and any upload error.
 Video lists start collapsed; expand them to see each video's tracked-object
 count. A track counts as tracked when it has at least one displayed position,

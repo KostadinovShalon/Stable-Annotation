@@ -4,8 +4,13 @@ import io
 import json
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.responses import Response
 
 from stable.server.jobs import get_job_manager
+from stable.server.routes import collections
 
 from ._helpers import upload_clip, wait_job
 
@@ -43,19 +48,50 @@ def test_collection_crud_multi_upload_and_bulk_export(client, tiny_clip, workspa
     stats = {row["id"]: row["tracking_stats"] for row in client.get("/api/projects").json()}
     assert all(stats[id] == {"tracked": 0, "total": 0} for id in ids)
 
-    exported = client.get(f"/api/collections/{collection_id}/export?format=coco")
-    assert exported.status_code == 200
-    with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
-        assert set(archive.namelist()) == {"videos.json", *(f"{id}/tracks.json" for id in ids)}
-        manifest = json.loads(archive.read("videos.json"))
-        assert [row["original_filename"] for row in manifest] == ["one.mp4", "two.mp4"]
-        first = json.loads(archive.read(f"{ids[0]}/tracks.json"))
-        assert first["info"]["video_file_name"] == "one.mp4"
+    for format, extension in (("coco", "json"), ("json", "json"), ("csv", "csv")):
+        exported = client.get(f"/api/collections/{collection_id}/export?format={format}")
+        assert exported.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
+            assert set(archive.namelist()) == {f"one.{extension}", f"two.{extension}"}
+            if format == "coco":
+                first = json.loads(archive.read("one.json"))
+                assert first["info"]["video_file_name"] == "one.mp4"
 
     assert client.delete(f"/api/collections/{collection_id}").status_code == 200
     assert all(not workspace.project_dir(id).exists() for id in ids)
     assert workspace.project_dir(standalone["id"]).exists()
     assert client.get("/api/collections").json() == []
+
+
+@pytest.mark.parametrize(
+    ("format", "extension"), [("csv", "csv"), ("json", "json"), ("coco", "json"), ("ae", "txt")]
+)
+def test_collection_export_disambiguates_names(client, workspace, monkeypatch, format, extension):
+    filenames = [
+        "one.mp4", "one.mp4", "one_1.mp4", "other.mov", "other.mp4",
+        r"C:\dir\clip.mp4", "Cat.mp4", "cat.mp4", "../..", "plain",
+    ]
+    ids = [str(index) for index in range(len(filenames))]
+    monkeypatch.setattr(workspace, "get_collection", lambda _: {"video_ids": ids})
+    monkeypatch.setattr(
+        workspace, "load_meta", lambda video_id: SimpleNamespace(
+            original_filename=filenames[int(video_id)]
+        )
+    )
+    monkeypatch.setattr(
+        collections, "export_tracks",
+        lambda video_id, _format, _workspace: Response(content=video_id),
+    )
+
+    response = client.get(f"/api/collections/example/export?format={format}")
+    assert response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        names = [f"{stem}.{extension}" for stem in (
+            "one_2", "one_3", "one_1", "other_1", "other_2", "clip",
+            "Cat_1", "cat_2", "video", "plain",
+        )]
+        assert archive.namelist() == names
+        assert [archive.read(name).decode() for name in names] == ids
 
 
 def test_deleting_a_video_removes_its_collection_membership(client, tiny_clip):
