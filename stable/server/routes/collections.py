@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import zipfile
 from collections import Counter
 from pathlib import Path
@@ -20,6 +21,11 @@ from .projects import _submit_proxy_job
 
 router = APIRouter(prefix="/collections", tags=["multi-video projects"])
 
+VIDEO_EXTENSIONS = frozenset({
+    ".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov", ".mp4",
+    ".mpeg", ".mpg", ".mts", ".ogv", ".ts", ".webm", ".wmv",
+})
+
 
 class CollectionCreate(BaseModel):
     """Fields for a new multi-video project."""
@@ -33,6 +39,19 @@ class CollectionUpdate(BaseModel):
 
     name: str | None = None
     description: str | None = None
+
+
+class LocalVideoPath(BaseModel):
+    """An absolute path on the server's filesystem."""
+
+    path: str
+
+
+class LocalDirectoryScan(BaseModel):
+    """A directory on the server and whether to include subdirectories."""
+
+    path: str
+    recursive: bool = False
 
 
 def _detail(workspace: Workspace, collection: dict[str, Any]) -> dict[str, Any]:
@@ -125,6 +144,52 @@ async def upload_videos(
         job_id = _submit_proxy_job(workspace, jobs, meta.id)
         uploaded.append({**meta.to_dict(), "proxy_job_id": job_id})
     return {"uploaded": uploaded, "errors": errors}
+
+
+@router.post("/{collection_id}/local-videos")
+def add_local_video(
+    collection_id: str,
+    body: LocalVideoPath,
+    workspace: Workspace = Depends(get_workspace),
+    jobs: JobManager = Depends(get_job_manager),
+) -> dict[str, Any]:
+    """Add an existing server-local video without copying its source."""
+    workspace.get_collection(collection_id)
+    meta, _ = workspace.create_project_from_path(Path(body.path))
+    try:
+        workspace.update_collection(collection_id, add_video=meta.id)
+    except StableError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"{exc}; video remains standalone as {meta.id}"
+        ) from exc
+    return {**meta.to_dict(), "proxy_job_id": _submit_proxy_job(workspace, jobs, meta.id)}
+
+
+@router.post("/{collection_id}/scan-directory")
+def scan_directory(
+    collection_id: str,
+    body: LocalDirectoryScan,
+    workspace: Workspace = Depends(get_workspace),
+) -> dict[str, list[str]]:
+    """Find video candidates by extension without importing or decoding them."""
+    workspace.get_collection(collection_id)
+    directory = Path(body.path)
+    if not directory.is_absolute():
+        raise HTTPException(status_code=400, detail="directory path must be absolute")
+    pending = [os.path.abspath(directory)]
+    videos: list[str] = []
+    try:
+        while pending:
+            current = pending.pop()
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    if body.recursive and entry.is_dir(follow_symlinks=False):
+                        pending.append(entry.path)
+                    elif Path(entry.name).suffix.lower() in VIDEO_EXTENSIONS and entry.is_file():
+                        videos.append(entry.path)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"cannot scan directory: {exc}") from exc
+    return {"paths": sorted(videos, key=lambda path: (path.casefold(), path))}
 
 
 @router.get("/{collection_id}/export")

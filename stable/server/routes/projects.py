@@ -1,11 +1,9 @@
 """Project CRUD, video upload, proxy-frame serving.
 
-A project is created by uploading a video file (multipart form) — the server
-is local, but the browser cannot hand over an arbitrary filesystem path, so an
-upload is the only reliable "load a video" affordance from a web UI. The bytes
-are copied into the project directory (see :mod:`stable.server.storage`) and a
-half-resolution proxy generation job is kicked off immediately so the viewer
-has something to scrub as soon as it is ready.
+A standalone project is created by uploading a video file (multipart form).
+The bytes are copied into the project directory (see :mod:`stable.server.storage`)
+and a half-resolution proxy generation job is kicked off immediately.
+Multi-video projects also support explicitly entered server-local paths.
 """
 
 from __future__ import annotations

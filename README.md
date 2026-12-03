@@ -75,8 +75,24 @@ reloading the page. Project track exports download as a ZIP with one file per
 video at its root, named after the video with the export
 format's extension. Duplicate names are numbered (`video_1.csv`, `video_2.csv`);
 numbered names already in use are skipped. Deleting a multi-video project
-deletes all its videos and their data after confirmation.
+deletes all its video projects and their data after confirmation.
 Each uploaded video shows its own transfer progress and any upload error.
+For videos already on the server machine, enable **Keep original video paths**
+next to Upload videos, enter absolute paths (one per field), and submit them.
+To add many files, enter an absolute server directory and select **Scan
+directory**; optionally include subdirectories. Scanning finds candidates by
+common video filename extensions, not by inspecting file contents. Review or
+remove pending results before submitting; each video is validated on import.
+Scanning skips symbolic links to subdirectories. Repeated scans do not add
+duplicate pending paths.
+Stable validates each video and references it without copying the source;
+proxies and project data still use disk space. Keep the originals in place and
+accessible: moving or deleting them breaks the reference. Deleting the project
+does not delete referenced originals. Remote browsers can also use this option;
+paths always refer to the server's filesystem, which may differ from the host
+in a container. Stable has no login: anyone who can reach the server can scan
+directories and import and view videos readable by the server, so expose it
+only to trusted users.
 Video lists start collapsed; expand them to see each video's tracked-object
 count. A track counts as tracked when it has at least one displayed position,
 so the count indicates activity rather than completed processing.

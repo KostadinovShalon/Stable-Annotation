@@ -5,7 +5,7 @@ Layout on disk, under :func:`stable.server.config.workspace_root`::
     <root>/<project_id>/
       project.stable.json   # stable.core.project.Project — the versioned schema
       meta.json              # server-only bookkeeping (name, created_at, ...)
-      video/source.<ext>     # the uploaded clip, copied so the project is self-contained
+      video/source.<ext>     # uploaded clips; local clips can remain outside the workspace
       proxies/<tier>/...     # stable.video.proxy.generate_proxies output
       tracks/<point_id>.npz  # stable.core.types.PointTrack.save_npz output
       tracks/<point_id>.report.json  # merge diagnostics (confidence heat-strip source)
@@ -253,7 +253,22 @@ class Workspace:
         suffix = Path(original_filename).suffix or ".mp4"
         video_path = video_dir / f"source{suffix}"
         video_path.write_bytes(video_bytes)
+        return self._finish_create_project(project_id, video_path, original_filename, name)
 
+    def create_project_from_path(self, video_path: Path) -> tuple[ProjectMeta, Project]:
+        """Create a project referencing an existing absolute video path without copying it."""
+        if not video_path.is_absolute():
+            raise ProjectError("video path must be absolute")
+        if not video_path.is_file():
+            raise ProjectError(f"video file does not exist or is not a regular file: {video_path}")
+        project_id = uuid4().hex[:12]
+        self.project_dir(project_id).mkdir(parents=True, exist_ok=False)
+        return self._finish_create_project(project_id, video_path, video_path.name, None)
+
+    def _finish_create_project(
+        self, project_id: str, video_path: Path, original_filename: str, name: str | None
+    ) -> tuple[ProjectMeta, Project]:
+        directory = self.project_dir(project_id)
         try:
             source = PyAVVideoSource(video_path)
             try:
@@ -265,7 +280,7 @@ class Workspace:
             raise
         except Exception as exc:  # pragma: no cover - defensive: PyAV surprises
             shutil.rmtree(directory, ignore_errors=True)
-            raise ProjectError(f"could not read uploaded video: {exc}") from exc
+            raise ProjectError(f"could not read video: {exc}") from exc
 
         project = Project()
         # Before anything is relativised: Project.relative_path measures against

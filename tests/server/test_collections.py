@@ -8,7 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi.responses import Response
+from fastapi.testclient import TestClient
 
+from stable.server.app import create_app
 from stable.server.jobs import get_job_manager
 from stable.server.routes import collections
 
@@ -126,3 +128,117 @@ def test_deletion_refuses_active_video_jobs(client, tiny_clip, workspace, monkey
     assert client.delete(f"/api/collections/{collection_id}").status_code == 409
     assert workspace.project_dir(uploaded["id"]).is_dir()
     assert client.get(f"/api/collections/{collection_id}").status_code == 200
+
+
+def test_local_path_import_and_delete_preserve_original(workspace, tiny_clip):
+    clip = Path(tiny_clip[0]).resolve()
+    with TestClient(create_app(), base_url="http://localhost", client=("127.0.0.1", 1234)) as local:
+        collection_id = local.post("/api/collections", json={"name": "Local"}).json()["id"]
+        response = local.post(
+            f"/api/collections/{collection_id}/local-videos", json={"path": str(clip)}
+        )
+        assert response.status_code == 200, response.text
+        video = response.json()
+        project = workspace.load_project(video["id"])
+        assert project.video.path == str(clip)
+        assert not workspace.video_dir(video["id"]).exists()
+        assert workspace.get_video_source(video["id"]).frame_count == tiny_clip[1].frame_count
+        assert local.get(f"/api/collections/{collection_id}").json()["video_ids"] == [video["id"]]
+        assert any(p["id"] == video["id"] for p in local.get("/api/projects").json())
+        wait_job(local, video["id"], video["proxy_job_id"])
+        assert local.delete(f"/api/collections/{collection_id}").status_code == 200
+        assert clip.is_file()
+        assert not workspace.project_dir(video["id"]).exists()
+
+
+def test_local_path_import_rejects_bad_paths(workspace, tiny_clip, tmp_path):
+    bad_video = tmp_path / "bad.mp4"
+    bad_video.write_bytes(b"not video")
+    with TestClient(create_app(), base_url="http://localhost", client=("127.0.0.1", 1234)) as local:
+        collection_id = local.post("/api/collections", json={"name": "Local"}).json()["id"]
+        url = f"/api/collections/{collection_id}/local-videos"
+        for path in ("relative.mp4", str(tmp_path / "missing.mp4"), str(tmp_path), str(bad_video)):
+            response = local.post(url, json={"path": path})
+            assert response.status_code == 400, response.text
+        assert local.get(f"/api/collections/{collection_id}").json()["videos"] == []
+        assert workspace.list_projects() == []
+        assert list(workspace.root.iterdir()) == [workspace.root / "collections.json"]
+
+
+def test_local_path_import_from_remote_browser(workspace, tiny_clip):
+    with TestClient(
+        create_app(), base_url="http://192.0.2.2", client=("192.0.2.1", 1234)
+    ) as remote:
+        collection_id = remote.post("/api/collections", json={"name": "Remote"}).json()["id"]
+        response = remote.post(
+            f"/api/collections/{collection_id}/local-videos", json={"path": str(tiny_clip[0])}
+        )
+        assert response.status_code == 200, response.text
+        video = response.json()
+        wait_job(remote, video["id"], video["proxy_job_id"])
+        assert workspace.load_project(video["id"]).video.path == str(tiny_clip[0])
+
+
+def test_scan_directory_lists_candidates_without_importing(client, workspace, tmp_path):
+    collection_id = client.post("/api/collections", json={"name": "Scan"}).json()["id"]
+    directory = tmp_path / "videos"
+    directory.mkdir()
+    (directory / "A.MP4").write_bytes(b"not yet validated")
+    (directory / "notes.txt").write_text("not a video")
+    subdir = directory / "sub"
+    subdir.mkdir()
+    (subdir / "b.mkv").write_bytes(b"also not yet validated")
+    (subdir / "nested.mp4").mkdir()
+    url = f"/api/collections/{collection_id}/scan-directory"
+
+    direct = client.post(url, json={"path": str(directory)})
+    assert direct.status_code == 200
+    assert direct.json() == {"paths": [str(directory / "A.MP4")]}
+    recursive = client.post(url, json={"path": str(directory), "recursive": True})
+    assert recursive.status_code == 200
+    assert recursive.json() == {"paths": [str(directory / "A.MP4"), str(subdir / "b.mkv")]}
+    assert workspace.list_projects() == []
+    assert client.get(f"/api/collections/{collection_id}").json()["videos"] == []
+
+
+def test_scan_directory_rejects_bad_paths_and_reports_scan_errors(client, tmp_path, monkeypatch):
+    collection_id = client.post("/api/collections", json={"name": "Scan"}).json()["id"]
+    url = f"/api/collections/{collection_id}/scan-directory"
+    (tmp_path / "file").write_text("not a directory")
+    for path in ("relative", str(tmp_path / "missing"), str(tmp_path / "file"), "/invalid\0path"):
+        response = client.post(url, json={"path": path})
+        assert response.status_code == 400
+    response = client.post("/api/collections/missing/scan-directory", json={"path": str(tmp_path)})
+    assert response.status_code == 404
+
+    def fail_scan(_path):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(collections.os, "scandir", fail_scan)
+    response = client.post(url, json={"path": str(tmp_path)})
+    assert response.status_code == 400
+    assert "access denied" in response.json()["detail"]
+
+
+def test_scan_large_directory_ignores_symlinked_subdirectories(client, tmp_path):
+    collection_id = client.post("/api/collections", json={"name": "Scan"}).json()["id"]
+    directory = tmp_path / "videos"
+    directory.mkdir()
+    for index in range(300):
+        (directory / f"clip{index:03}.mp4").touch()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "linked.mp4").touch()
+    try:
+        (directory / "link").symlink_to(outside, target_is_directory=True)
+    except (NotImplementedError, OSError):
+        pytest.skip("directory symlinks are unavailable")
+    response = client.post(
+        f"/api/collections/{collection_id}/scan-directory",
+        json={"path": str(directory), "recursive": True},
+    )
+    assert response.status_code == 200
+    paths = response.json()["paths"]
+    assert len(paths) == 300
+    assert paths[0] == str(directory / "clip000.mp4")
+    assert paths[-1] == str(directory / "clip299.mp4")

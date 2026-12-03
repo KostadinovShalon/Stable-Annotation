@@ -171,6 +171,14 @@ export const listProjects = (): Promise<ProjectListItem[]> => request("/api/proj
 
 export const listCollections = (): Promise<VideoCollection[]> => request("/api/collections");
 
+export const addLocalCollectionVideo = (id: string, path: string): Promise<ProjectMeta> =>
+  postJson(`/api/collections/${id}/local-videos`, { path });
+
+export const scanVideoDirectory = (
+  id: string, path: string, recursive: boolean,
+): Promise<{ paths: string[] }> =>
+  postJson(`/api/collections/${id}/scan-directory`, { path, recursive });
+
 export const createCollection = (name: string, description: string): Promise<VideoCollection> =>
   postJson("/api/collections", { name, description });
 
