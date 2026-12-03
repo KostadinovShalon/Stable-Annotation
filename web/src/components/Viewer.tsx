@@ -14,6 +14,7 @@ import {
 import type { FrameGeometry } from "../api/frameStream";
 import { useFrameStream } from "../state/FrameStreamContext";
 import { useProjectContext } from "../state/ProjectContext";
+import { JobProgress } from "./JobProgress";
 import type { PointSummary, TrackData } from "../types";
 import type { Overlays, Tool } from "../state/ProjectContext";
 
@@ -435,6 +436,7 @@ export function Viewer() {
     applyCorrection,
     liveTracking,
     trackers,
+    latestJobFor,
   } = useProjectContext();
   // The export's overlay is drawn here rather than on a canvas of its own
   // (todo 1, fourth round), so the output rectangle and the stabilisation
@@ -501,6 +503,20 @@ export function Viewer() {
 
   const proxy = project.proxy["half"];
   const proxyReady = proxy?.ready && proxy.width && proxy.height;
+  const proxyJob = latestJobFor("proxy");
+  const [proxyRetrying, setProxyRetrying] = useState(false);
+  const [proxyRetryError, setProxyRetryError] = useState<string | null>(null);
+  async function retryProxy() {
+    setProxyRetrying(true);
+    setProxyRetryError(null);
+    try {
+      await api.regenerateProxy(project.id);
+    } catch (err) {
+      setProxyRetryError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProxyRetrying(false);
+    }
+  }
   const videoW = project.video.w || 1;
   const videoH = project.video.h || 1;
 
@@ -2421,7 +2437,27 @@ export function Viewer() {
               }}
             />
           ) : (
-            <div className="viewer__placeholder">Generating proxy frames…</div>
+            <div className="viewer__placeholder">
+              {proxyRetrying ? (
+                "Starting proxy generation…"
+              ) : proxyJob?.status === "queued" || proxyJob?.status === "running" ? (
+                <>Generating proxy frames…<JobProgress job={proxyJob} /></>
+              ) : proxyJob?.status === "done" ? (
+                "Loading proxy frames…"
+              ) : (
+                <>
+                  {proxyJob?.status === "error" ? (
+                    <JobProgress job={proxyJob} />
+                  ) : (
+                    <div>Proxy frames are not available.</div>
+                  )}
+                  {proxyRetryError && <div role="alert">{proxyRetryError}</div>}
+                  <button type="button" disabled={proxyRetrying} onClick={() => void retryProxy()}>
+                    {proxyRetrying ? "Starting…" : "Generate proxy frames"}
+                  </button>
+                </>
+              )}
+            </div>
           )}
           {error && <div className="viewer__error">{error}</div>}
           {hint && <div className="viewer__hint">{hint}</div>}

@@ -40,6 +40,14 @@ def test_collection_crud_multi_upload_and_bulk_export(client, tiny_clip, workspa
     result = uploaded.json()
     assert len(result["uploaded"]) == 2
     assert result["errors"][0]["file"] == "empty.mp4"
+    second_batch = client.post(
+        f"/api/collections/{collection_id}/videos",
+        files=[("files", ("three.mp4", data, "video/mp4"))],
+    )
+    assert second_batch.status_code == 200
+    assert second_batch.json()["errors"] == []
+    result["uploaded"].extend(second_batch.json()["uploaded"])
+    assert len(result["uploaded"]) == 3
     ids = [row["id"] for row in result["uploaded"]]
     for row in result["uploaded"]:
         wait_job(client, row["id"], row["proxy_job_id"])
@@ -52,7 +60,9 @@ def test_collection_crud_multi_upload_and_bulk_export(client, tiny_clip, workspa
         exported = client.get(f"/api/collections/{collection_id}/export?format={format}")
         assert exported.status_code == 200
         with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:
-            assert set(archive.namelist()) == {f"one.{extension}", f"two.{extension}"}
+            assert set(archive.namelist()) == {
+                f"one.{extension}", f"two.{extension}", f"three.{extension}"
+            }
             if format == "coco":
                 first = json.loads(archive.read("one.json"))
                 assert first["info"]["video_file_name"] == "one.mp4"

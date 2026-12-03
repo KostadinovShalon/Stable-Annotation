@@ -124,6 +124,7 @@ class PyAVVideoSource:
         self._container: Any = None
         self._decoder: Iterator[Any] | None = None
         self._decoder_next_index = 0
+        self._decode_threads = decode_threads
         self._closed = False
         try:
             self._container = av.open(self._path)
@@ -393,12 +394,29 @@ class PyAVVideoSource:
         self._drop_decoder()
         container.seek(target_pts, stream=self._stream, any_frame=False, backward=True)
         self._decoder = container.decode(self._stream)
-        try:
-            first = next(self._decoder)
-        except StopIteration as exc:  # pragma: no cover - malformed file only
-            raise VideoError(f"could not decode frame {index} in {self._path!r}") from exc
-        landed_index = bisect.bisect_left(self._pts_list, int(first.pts))
-        landed_index = min(landed_index, len(self._pts_list) - 1)
+        first = next(self._decoder, None)
+        landed_index = (
+            bisect.bisect_left(self._pts_list, int(first.pts))
+            if first is not None and first.pts is not None
+            else len(self._pts_list)
+        )
+        if landed_index > index:
+            # Some demuxers seek forward or return no frames despite
+            # backward=True. Reopening reliably starts without another seek.
+            self._drop_decoder()
+            container.close()
+            self._container = None
+            try:
+                self._container = _av().open(self._path)
+                self._stream = self._container.streams.video[0]
+                self._stream.thread_type = "AUTO"
+                if self._decode_threads:
+                    self._stream.codec_context.thread_count = int(self._decode_threads)
+                self._decoder = self._container.decode(self._stream)
+                first = next(self._decoder)
+            except Exception as exc:
+                raise VideoError(f"could not restart decoding {self._path!r}: {exc}") from exc
+            landed_index = 0
         self._cache.put(landed_index, first.to_ndarray(format="rgb24"))
         self._decoder_next_index = landed_index + 1
 

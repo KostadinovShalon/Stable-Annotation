@@ -84,6 +84,34 @@ def test_random_access_is_correct_even_with_a_tiny_cache(tiny_clip):
             assert np.array_equal(tiny_cache.get_frame(index), reference_frames[index])
 
 
+@pytest.mark.parametrize("seek_result", ["late", "empty"])
+def test_unusable_seek_restarts_from_beginning(tiny_clip, seek_result):
+    """Some demuxers seek past the target or produce no frames."""
+    path, _source = tiny_clip
+    with PyAVVideoSource(path, cache_size=2) as video, PyAVVideoSource(path) as reference:
+        expected = dict(reference.iter_frames())
+        real_container = video._container
+
+        class LateSeekContainer:
+            def seek(self, offset, **kwargs):
+                real_container.seek(0, **kwargs)
+
+            def decode(self, stream):
+                frames = real_container.decode(stream)
+                if seek_result == "empty":
+                    return iter(())
+                for _ in range(10):
+                    next(frames)
+                return frames
+
+            def __getattr__(self, name):
+                return getattr(real_container, name)
+
+        video._container = LateSeekContainer()
+        for index in (0, 20, 1, 15):
+            assert np.array_equal(video.get_frame(index), expected[index])
+
+
 def test_get_frame_caches_and_returns_independent_copies(tiny_clip):
     path, _source = tiny_clip
     with PyAVVideoSource(path) as video:

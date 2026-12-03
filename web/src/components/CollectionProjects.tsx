@@ -84,10 +84,14 @@ function CollectionCard({ collection, projectStats, refresh, onOpen }: {
   async function upload() {
     setBusy(true);
     setError(null);
-    setUploads(files.map((file) => ({ name: file.name, progress: 0, status: "uploading" })));
+    const uploadOffset = uploads.length;
+    setUploads((current) => [
+      ...current,
+      ...files.map((file): VideoUpload => ({ name: file.name, progress: 0, status: "uploading" })),
+    ]);
     const updateUpload = (index: number, patch: Partial<VideoUpload>) => {
       setUploads((current) =>
-        current.map((upload, i) => i === index ? { ...upload, ...patch } : upload),
+        current.map((upload, i) => i === uploadOffset + index ? { ...upload, ...patch } : upload),
       );
     };
     try {
@@ -139,11 +143,30 @@ function CollectionCard({ collection, projectStats, refresh, onOpen }: {
       </div>
       <div className="field-row">
         <input ref={fileInput} type="file" accept="video/*" multiple disabled={busy}
-          onChange={(e) => setFiles(Array.from(e.target.files ?? []))} />
+          aria-label="Add videos"
+          onChange={(e) => {
+            const selected = Array.from(e.target.files ?? []);
+            setFiles((current) => [...current, ...selected]);
+            e.target.value = "";
+          }} />
         <button disabled={busy || files.length === 0} onClick={() => void upload()}>
           {busy ? "Working…" : "Upload videos"}
         </button>
       </div>
+      <p>Select more videos from any folder to add to this project. Existing videos are kept.</p>
+      {files.length > 0 && (
+        <ul className="picker__list" aria-label="Videos waiting to upload">
+          {files.map((file, index) => (
+            <li key={index} className="field-row">
+              <span>{file.name}</span>
+              <button disabled={busy} aria-label={`Remove pending video: ${file.name}`}
+                onClick={() => setFiles((current) => current.filter((_, i) => i !== index))}>
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {error && <div className="error-text">{error}</div>}
       {uploads.length > 0 && (
         <ul className="collection-uploads">
