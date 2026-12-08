@@ -164,6 +164,7 @@ export interface ProjectTrackingStats {
 
 export interface ProjectListItem extends ProjectMeta {
   tracking_stats: ProjectTrackingStats | null;
+  thumbnail_frame: number | null;
 }
 
 export interface VideoCollection {

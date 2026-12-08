@@ -230,6 +230,102 @@ button:disabled {
   flex: 0 0 auto;
 }
 
+.picker__view-toggle {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.picker--cards {
+  max-width: 1200px;
+}
+
+.picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.collection-list,
+.collection-card__manage,
+.collection-card__fields {
+  display: contents;
+}
+
+.collection-card--grid {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-alt);
+}
+
+.collection-card--grid .collection-card__manage {
+  display: block;
+}
+
+.collection-card--grid .collection-card__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.collection-card__manage summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.collection-card__description {
+  margin: 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.project-thumbnail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-dim);
+  font-size: 0.8rem;
+}
+
+.project-thumbnail img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.project-thumbnail--small {
+  width: 72px;
+  flex: 0 0 72px;
+  font-size: 0.65rem;
+  text-align: center;
+}
+
+.picker__project-card {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 12px;
+}
+
+.picker__project-card > .picker__item-tracking {
+  padding-right: 24px;
+}
+
+.picker__project-card > .picker__delete {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+}
+
 /* ---- workspace layout ---- */
 
 .workspace {

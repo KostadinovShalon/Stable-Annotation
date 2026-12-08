@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 from fastapi.testclient import TestClient
 
@@ -128,12 +130,60 @@ def test_listing_reports_missing_track_statistics(
     workspace.update_project(project_id, remove_track)
     listing = client.get("/api/projects").json()
     assert next(p["tracking_stats"] for p in listing if p["id"] == project_id) is None
+    assert next(p["thumbnail_frame"] for p in listing if p["id"] == project_id) is None
     assert "Cannot load tracking statistics" in caplog.text
     missing_path = workspace.tracks_dir(project_id) / "missing.npz"
     missing_path.parent.mkdir(parents=True, exist_ok=True)
     missing_path.write_bytes(b"PK\x03\x04broken")
     listing = client.get("/api/projects").json()
     assert next(p["tracking_stats"] for p in listing if p["id"] == project_id) is None
+
+
+def test_listing_thumbnail_uses_earliest_annotation(
+    client: TestClient, tiny_clip, workspace
+) -> None:
+    detail = upload_clip(client, tiny_clip[0])
+    project_id = detail["id"]
+    wait_job(client, project_id, detail["proxy_job_id"])
+
+    def thumbnail_frame():
+        return next(p["thumbnail_frame"] for p in client.get("/api/projects").json()
+                    if p["id"] == project_id)
+
+    assert thumbnail_frame() == 0
+    for frame in (8, 5):
+        response = client.post(
+            f"/api/projects/{project_id}/points",
+            json={"frame": frame, "x": 10, "y": 10, "tracker": "lk"},
+        )
+        assert response.status_code == 200
+    assert thumbnail_frame() == 5
+
+    n = workspace.load_project(project_id).video.frames
+    positions = np.full((n, 2), np.nan, dtype=np.float32)
+    positions[2:4] = (10, 10)
+    track = PointTrack(
+        points=positions,
+        confidence=np.ones(n, dtype=np.float32),
+        visible=np.ones(n, dtype=bool),
+    )
+    point_id = seed_tracks(workspace, project_id, [track])[0]
+
+    def move_anchor(project: Project) -> None:
+        point = project.point(point_id)
+        point.queries[0] = replace(point.queries[0], frame=7)
+
+    workspace.update_project(project_id, move_anchor)
+    assert thumbnail_frame() == 2
+    response = client.get(f"/api/projects/{project_id}/frames/{thumbnail_frame()}")
+    assert response.status_code == 200
+    assert response.content == client.get(f"/api/projects/{project_id}/frames/2").content
+
+    def trim_track(project: Project) -> None:
+        project.point(point_id).track_range = (3, n)
+
+    workspace.update_project(project_id, trim_track)
+    assert thumbnail_frame() == 3
 
 
 def test_rename_project(client: TestClient, tiny_clip) -> None:

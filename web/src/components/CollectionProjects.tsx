@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import * as api from "../api/client";
 import type { ProjectListItem, VideoCollection } from "../types";
+import { ProjectThumbnail } from "./ProjectThumbnail";
 
 interface VideoUpload {
   name: string;
@@ -10,17 +11,18 @@ interface VideoUpload {
   local?: boolean;
 }
 
-export function CollectionProjects({ collections, projects, refresh, onOpen }: {
+export function CollectionProjects({ collections, projects, refresh, onOpen, cardView }: {
   collections: VideoCollection[];
   projects: ProjectListItem[];
   refresh: () => Promise<void>;
   onOpen: (projectId: string) => void;
+  cardView: boolean;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const projectStats = new Map(projects.map((project) => [project.id, project.tracking_stats]));
+  const projectsById = new Map(projects.map((project) => [project.id, project]));
 
   async function create() {
     setBusy(true);
@@ -44,18 +46,22 @@ export function CollectionProjects({ collections, projects, refresh, onOpen }: {
       <input placeholder="Description (optional)" value={description} onChange={(e) => setDescription(e.target.value)} />
       <button disabled={busy || !name.trim()} onClick={() => void create()}>Create project</button>
       {error && <div className="error-text">{error}</div>}
-      {collections.map((collection) => (
-        <CollectionCard key={collection.id} collection={collection} projectStats={projectStats} refresh={refresh} onOpen={onOpen} />
-      ))}
+      <div className={cardView ? "picker__grid" : "collection-list"}>
+        {collections.map((collection) => (
+          <CollectionCard key={collection.id} collection={collection} projectsById={projectsById}
+            refresh={refresh} onOpen={onOpen} cardView={cardView} />
+        ))}
+      </div>
     </section>
   );
 }
 
-function CollectionCard({ collection, projectStats, refresh, onOpen }: {
+function CollectionCard({ collection, projectsById, refresh, onOpen, cardView }: {
   collection: VideoCollection;
-  projectStats: ReadonlyMap<string, ProjectListItem["tracking_stats"]>;
+  projectsById: ReadonlyMap<string, ProjectListItem>;
   refresh: () => Promise<void>;
   onOpen: (projectId: string) => void;
+  cardView: boolean;
 }) {
   const [name, setName] = useState(collection.name);
   const [description, setDescription] = useState(collection.description);
@@ -73,7 +79,7 @@ function CollectionCard({ collection, projectStats, refresh, onOpen }: {
   const [error, setError] = useState<string | null>(null);
   const [videosExpanded, setVideosExpanded] = useState(false);
   const [uploadDetailsExpanded, setUploadDetailsExpanded] = useState(false);
-  const videoStats = collection.videos.map((video) => projectStats.get(video.id));
+  const videoStats = collection.videos.map((video) => projectsById.get(video.id)?.tracking_stats);
   const allStatsAvailable = videoStats.every((stats) => stats != null);
   const trackedCount = videoStats.reduce((sum, stats) => sum + (stats?.tracked ?? 0), 0);
 
@@ -192,12 +198,19 @@ function CollectionCard({ collection, projectStats, refresh, onOpen }: {
   }
 
   return (
-    <div className="collection-card">
+    <div className={`collection-card${cardView ? " collection-card--grid" : ""}`}>
+      {cardView && <ProjectThumbnail project={projectsById.get(collection.videos[0]?.id)} />}
       <h3>{collection.name}</h3>
       <div className="collection-card__summary">
         {collection.videos.length} {collection.videos.length === 1 ? "video" : "videos"}
         {" · "}{allStatsAvailable ? `${trackedCount} tracked` : "Tracking stats unavailable"}
       </div>
+      {cardView && collection.description && (
+        <p className="collection-card__description">{collection.description}</p>
+      )}
+      <details className="collection-card__manage" open={cardView ? undefined : true}>
+      <summary hidden={!cardView}>Manage project</summary>
+      <div className="collection-card__fields">
       <div className="field-row">
         <input aria-label="Project name" value={name} onChange={(e) => setName(e.target.value)} />
         <input aria-label="Project description" value={description} onChange={(e) => setDescription(e.target.value)} />
@@ -304,6 +317,8 @@ function CollectionCard({ collection, projectStats, refresh, onOpen }: {
         </ul>
       )}
       {error && <div className="error-text">{error}</div>}
+      </div>
+      </details>
       {uploads.length > 0 && (
         <>
         {uploads.length > 50 && (
@@ -359,9 +374,11 @@ function CollectionCard({ collection, projectStats, refresh, onOpen }: {
           </button>
           <ul id={`collection-videos-${collection.id}`} className="picker__list" hidden={!videosExpanded}>
             {collection.videos.map((video) => {
-              const stats = projectStats.get(video.id);
+              const project = projectsById.get(video.id);
+              const stats = project?.tracking_stats;
               return (
                 <li key={video.id} className="picker__item" onClick={() => onOpen(video.id)}>
+                  {cardView && videosExpanded && <ProjectThumbnail project={project} small />}
                   <span className="picker__item-name">{video.name}</span>
                   <span className="picker__item-file">{video.original_filename}</span>
                   <span className="picker__item-tracking">

@@ -3,6 +3,7 @@ import * as api from "../api/client";
 import type { ProjectListItem, VideoCollection } from "../types";
 import { CollectionProjects } from "./CollectionProjects";
 import { ModelManager } from "./ModelManager";
+import { ProjectThumbnail } from "./ProjectThumbnail";
 
 /** Landing screen: open an existing project or upload a video to start a new one. */
 export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void }) {
@@ -14,6 +15,7 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
   const fileInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [modelsOpen, setModelsOpen] = useState(false);
+  const [cardView, setCardView] = useState(false);
 
   const refresh = async () => {
     try {
@@ -61,7 +63,7 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
   }
 
   return (
-    <div className="picker">
+    <div className={`picker${cardView ? " picker--cards" : ""}`}>
       <h1>Stable</h1>
       <p className="picker__subtitle">Point tracking &amp; 2D stabilization</p>
       <button className="link-button" onClick={() => setModelsOpen(true)}>
@@ -95,20 +97,30 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
         {error && <div className="error-text">{error}</div>}
       </section>
 
-      <CollectionProjects collections={collections} projects={projects} refresh={refresh} onOpen={onOpen} />
+      <div className="picker__view-toggle">
+        <button aria-pressed={cardView} onClick={() => setCardView((current) => !current)}>
+          {cardView ? "List view" : "Card view"}
+        </button>
+      </div>
+
+      <CollectionProjects collections={collections} projects={projects} refresh={refresh} onOpen={onOpen}
+        cardView={cardView} />
 
       {projects.filter((p) => !collections.some((c) => c.video_ids.includes(p.id))).length > 0 && (
         <section className="picker__panel">
           <h2>Existing projects</h2>
-          <ul className="picker__list">
+          <ul className={`picker__list${cardView ? " picker__grid" : ""}`}>
             {projects.filter((p) => !collections.some((c) => c.video_ids.includes(p.id))).map((p) => (
-              <li key={p.id} className="picker__item" onClick={() => onOpen(p.id)}>
+              <li key={p.id} className={`picker__item${cardView ? " picker__project-card" : ""}`}
+                onClick={() => onOpen(p.id)}>
+                {cardView && <ProjectThumbnail project={p} />}
                 <span className="picker__item-name">{p.name}</span>
                 <span className="picker__item-file">{p.original_filename}</span>
                 <span className="picker__item-tracking">
                   {p.tracking_stats ? `${p.tracking_stats.tracked} tracked / ${p.tracking_stats.total} ${p.tracking_stats.total === 1 ? "track" : "tracks"}` : "Tracking stats unavailable"}
                 </span>
-                <button className="picker__delete" onClick={(e) => handleDelete(p.id, e)}>
+                <button className="picker__delete" aria-label={`Delete ${p.name}`}
+                  onClick={(e) => handleDelete(p.id, e)}>
                   ×
                 </button>
               </li>
