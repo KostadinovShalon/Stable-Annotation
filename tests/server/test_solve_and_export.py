@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -120,7 +121,40 @@ def test_export_tracks_csv_and_json(client: TestClient, tracked_project) -> None
     assert as_csv.status_code == 200
     rows = list(csv.DictReader(io.StringIO(as_csv.text)))
     assert len(rows) == 2 * source.frame_count
-    assert set(rows[0]) == {"point_id", "frame", "x", "y", "w", "h", "confidence", "visible"}
+    assert list(rows[0]) == [
+        "point_id", "frame", "x", "y", "w", "h", "confidence", "visible", "class"
+    ]
+    assert all(row["class"] == "uncategorized" for row in rows)
+
+
+@pytest.mark.parametrize("collection_export", [False, True])
+def test_csv_exports_track_classes(client, tracked_project, workspace, collection_export):
+    project_id, source = tracked_project
+    project = workspace.load_project(project_id)
+    project.points[0].category = 'person, "walking"'
+    workspace.save_project(project_id, project)
+    expected = {
+        project.points[0].id: 'person, "walking"',
+        project.points[1].id: "uncategorized",
+    }
+
+    if collection_export:
+        collection = workspace.create_collection("Classes", "")
+        workspace.update_collection(collection["id"], add_video=project_id)
+        response = client.get(f"/api/collections/{collection['id']}/export?format=csv")
+        assert response.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert len(archive.namelist()) == 1
+            text = archive.read(archive.namelist()[0]).decode("utf-8")
+    else:
+        response = client.get(f"/api/projects/{project_id}/export/tracks?format=csv")
+        assert response.status_code == 200
+        text = response.text
+
+    rows = list(csv.DictReader(io.StringIO(text)))
+    assert len(rows) == 2 * source.frame_count
+    assert list(rows[0])[-1] == "class"
+    assert all(row["class"] == expected[row["point_id"]] for row in rows)
 
 
 def test_export_tracks_as_after_effects_keyframes(client: TestClient, tracked_project) -> None:

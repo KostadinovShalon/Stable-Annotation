@@ -59,6 +59,9 @@ continues to identify it.
 Box tracks also have a class field; COCO exports group matching classes and use
 `uncategorized` when no class is set. COCO exports contain visible boxes and
 frame names such as `frame_000000`; no image files are included.
+Track CSV exports append a `class` column, using `uncategorized` when no class
+is set. This applies to single-video downloads and each video's CSV in a
+multi-video project's ZIP export.
 
 Open a track's Edits to set its own In/Out range or hide multiple frame ranges.
 Hidden ranges are non-destructive edits and can be removed or disabled. The

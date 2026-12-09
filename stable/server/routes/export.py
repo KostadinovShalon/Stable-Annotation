@@ -182,13 +182,15 @@ def export_tracks(
                     "visible": bool(track.visible[frame]),
                 }
             )
+            if format == "csv":
+                rows[-1]["class"] = point.category or "uncategorized"
 
     if format == "json":
         body = json.dumps({"points": rows}, indent=2)
         return Response(content=body, media_type="application/json")
 
     buffer = io.StringIO()
-    fieldnames = ["point_id", "frame", "x", "y", "w", "h", "confidence", "visible"]
+    fieldnames = ["point_id", "frame", "x", "y", "w", "h", "confidence", "visible", "class"]
     writer = csv.DictWriter(buffer, fieldnames=fieldnames)
     writer.writeheader()
     writer.writerows(rows)
