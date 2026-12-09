@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import * as api from "../api/client";
 import type { ProjectListItem, VideoCollection } from "../types";
 import { ProjectThumbnail } from "./ProjectThumbnail";
+import { VideoClasses } from "./VideoClasses";
 
 interface VideoUpload {
   name: string;
@@ -384,6 +385,7 @@ function CollectionCard({ collection, projectsById, refresh, onOpen, cardView }:
                   <span className="picker__item-tracking">
                     {stats ? `${stats.tracked} tracked / ${stats.total} ${stats.total === 1 ? "track" : "tracks"}` : "Tracking stats unavailable"}
                   </span>
+                  <VideoClasses classes={project?.classes} />
                 </li>
               );
             })}

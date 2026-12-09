@@ -131,12 +131,40 @@ def test_listing_reports_missing_track_statistics(
     listing = client.get("/api/projects").json()
     assert next(p["tracking_stats"] for p in listing if p["id"] == project_id) is None
     assert next(p["thumbnail_frame"] for p in listing if p["id"] == project_id) is None
+    assert next(p["classes"] for p in listing if p["id"] == project_id) is None
     assert "Cannot load tracking statistics" in caplog.text
     missing_path = workspace.tracks_dir(project_id) / "missing.npz"
     missing_path.parent.mkdir(parents=True, exist_ok=True)
     missing_path.write_bytes(b"PK\x03\x04broken")
     listing = client.get("/api/projects").json()
     assert next(p["tracking_stats"] for p in listing if p["id"] == project_id) is None
+
+
+def test_listing_unique_track_classes(client: TestClient, tiny_clip, workspace) -> None:
+    detail = upload_clip(client, tiny_clip[0])
+    project_id = detail["id"]
+    wait_job(client, project_id, detail["proxy_job_id"])
+
+    def classes():
+        return next(p["classes"] for p in client.get("/api/projects").json()
+                    if p["id"] == project_id)
+
+    assert classes() == []
+    for _ in range(5):
+        response = client.post(
+            f"/api/projects/{project_id}/points",
+            json={"frame": 0, "x": 10, "y": 10, "tracker": "lk"},
+        )
+        assert response.status_code == 200
+
+    def categorize(project: Project) -> None:
+        for point, category in zip(
+            project.points, ["car", "person", "car", None, None], strict=True
+        ):
+            point.category = category
+
+    workspace.update_project(project_id, categorize)
+    assert classes() == ["car", "person", "uncategorized"]
 
 
 def test_listing_thumbnail_uses_earliest_annotation(

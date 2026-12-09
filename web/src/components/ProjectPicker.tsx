@@ -4,6 +4,7 @@ import type { ProjectListItem, VideoCollection } from "../types";
 import { CollectionProjects } from "./CollectionProjects";
 import { ModelManager } from "./ModelManager";
 import { ProjectThumbnail } from "./ProjectThumbnail";
+import { VideoClasses } from "./VideoClasses";
 
 /** Landing screen: open an existing project or upload a video to start a new one. */
 export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void }) {
@@ -123,6 +124,7 @@ export function ProjectPicker({ onOpen }: { onOpen: (projectId: string) => void 
                   onClick={(e) => handleDelete(p.id, e)}>
                   ×
                 </button>
+                <VideoClasses classes={p.classes} />
               </li>
             ))}
           </ul>

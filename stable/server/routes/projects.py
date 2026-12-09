@@ -88,7 +88,7 @@ async def create_project(
 
 @router.get("")
 def list_projects(workspace: Workspace = Depends(_workspace)) -> list[dict[str, Any]]:
-    """List projects with tracked-object counts and the earliest annotated frame."""
+    """List projects with track counts, unique classes and the earliest annotated frame."""
     result = []
     for meta in workspace.list_projects():
         item = meta.to_dict()
@@ -111,10 +111,12 @@ def list_projects(workspace: Workspace = Depends(_workspace)) -> list[dict[str, 
                         tracked += 1
                         first_frame = min(first_frame, int(valid.argmax()))
             item["tracking_stats"] = {"tracked": tracked, "total": len(project.points)}
+            item["classes"] = sorted({point.category or "uncategorized" for point in project.points})
             item["thumbnail_frame"] = first_frame if first_frame < project.video.frames else 0
         except (OSError, ValueError, EOFError, BadZipFile, StableError):
             logger.warning("Cannot load tracking statistics for project %s", meta.id, exc_info=True)
             item["tracking_stats"] = None
+            item["classes"] = None
             item["thumbnail_frame"] = None
         result.append(item)
     return result

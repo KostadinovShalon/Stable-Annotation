@@ -13,3 +13,7 @@ the earliest annotated frame (including tracked positions), or frame 0 when no
 annotations exist. A multi-video project's cover uses its first video; **Show
 videos** expands compact per-video previews. Project editing and video uploads
 remain available under **Manage project** in card view.
+
+Each video lists its unique track classes as a second row of chips in both
+layouts, including **uncategorized** for tracks without a class. Videos without
+tracks have no class row.
