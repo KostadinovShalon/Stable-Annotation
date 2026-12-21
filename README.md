@@ -63,6 +63,24 @@ Track CSV exports append a `class` column, using `uncategorized` when no class
 is set. This applies to single-video downloads and each video's CSV in a
 multi-video project's ZIP export.
 
+Convert an exported track CSV (including older files without a `class` column)
+to COCO box annotations with:
+
+```bash
+python scripts/tracks_csv_to_coco.py path/to/tracks.csv
+python scripts/tracks_csv_to_coco.py path/to/csv-folder --threshold 0.7 --uncategorized unknown
+```
+
+Each input produces a sibling `<stem>_coco.json`. Directory mode processes all
+immediate `.csv` files, reports invalid files, and continues with the rest
+(a nonzero exit status indicates failures). Existing output files are overwritten.
+The converter validates the track CSV header and samples, exports only visible
+boxes with confidence **at least 0.5** by default, and includes `confidence` in
+each annotation. Missing or blank classes use `--uncategorized` (default:
+`uncategorized`); existing class values are preserved. Point-only
+rows are not annotated; image records use `frame_000000` names and omit dimensions
+because CSV exports do not contain image sizes. Images themselves are not exported.
+
 Open a track's Edits to set its own In/Out range or hide multiple frame ranges.
 Hidden ranges are non-destructive edits and can be removed or disabled. The
 timeline's clip-wide In/Out markers remain separate and control playback and
